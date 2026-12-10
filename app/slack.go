@@ -265,9 +265,13 @@ func (s *slack) postUpdate(responseURL string, count int) {
 		return
 	}
 	defer response.Body.Close()
+	// Slack answers a refused update with a 4xx and {"ok":false,"error":...};
+	// the status alone hides which half failed, so the head of the body rides
+	// along in the same line.
+	body, _ := io.ReadAll(io.LimitReader(response.Body, 512))
 	_, _ = io.Copy(io.Discard, response.Body)
 	if response.StatusCode/100 != 2 {
-		log.Printf("slack: post update: status %d", response.StatusCode)
+		log.Printf("slack: post update: status %d: %s", response.StatusCode, strings.TrimSpace(string(body)))
 	}
 }
 

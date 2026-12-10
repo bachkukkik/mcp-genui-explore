@@ -12,6 +12,9 @@ COPY ui/ ./
 RUN npm run build
 
 FROM golang:1.27-alpine AS build
+# Outbound TLS needs a trust store. The final stage is scratch and ships none,
+# so the bundle is produced here and copied across (see the scratch stage).
+RUN apk add --no-cache ca-certificates
 WORKDIR /src
 COPY app/go.mod app/go.sum ./
 RUN go mod download
@@ -27,6 +30,9 @@ RUN mkdir -p /out/pb_data /out/tmp \
  && chmod 1777 /out/tmp
 
 FROM scratch
+# The trust store: without it every outbound HTTPS call (Slack's response_url)
+# dies with x509: certificate signed by unknown authority.
+COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --from=build --chown=65532:65532 /out/pb_data /pb_data
 COPY --from=build /out/tmp /tmp
 COPY --from=build /out/genui /genui

@@ -1,0 +1,21 @@
+{
+  "name": "genui-explorer-ui",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "build": "vite build"
+  },
+  "dependencies": {
+    "@a2ui/lit": "0.17.0",
+    "@a2ui/markdown-it": "0.2.5",
+    "@a2ui/web_core": "0.17.0",
+    "@modelcontextprotocol/ext-apps": "2.0.4",
+    "lit": "3.3.3"
+  },
+  "devDependencies": {
+    "typescript": "7.0.2",
+    "vite": "8.4.2",
+    "vite-plugin-singlefile": "2.3.4"
+  }
+}

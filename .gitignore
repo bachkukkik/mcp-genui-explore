@@ -15,6 +15,15 @@ dist/
 build/
 *.local
 
+# GenUI build outputs and PocketBase state. app/web/index.html stays tracked as
+# a placeholder so `go build` works without Node; the Dockerfile overwrites it
+# inside the image with the real Vite bundle.
+ui/dist/
+# npm's lockfile is ~58 KB, past the repo's 20 KB/file cap; versions are pinned
+# exactly in ui/package.json instead.
+ui/package-lock.json
+pb_data/
+
 __pycache__/
 *.pyc
 .venv/
@@ -35,6 +44,9 @@ Thumbs.db
 
 *.log
 logs/
+
+# Playwright CLI working files
+.playwright-cli/
 
 test-results/
 coverage/

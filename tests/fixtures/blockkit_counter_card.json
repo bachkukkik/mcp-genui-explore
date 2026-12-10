@@ -1,0 +1,33 @@
+{
+  "blocks": [
+    {
+      "type": "header",
+      "text": {
+        "type": "plain_text",
+        "text": "GenUI Explorer"
+      }
+    },
+    {
+      "type": "section",
+      "text": {
+        "type": "mrkdwn",
+        "text": "Count: 0"
+      }
+    },
+    {
+      "type": "actions",
+      "elements": [
+        {
+          "type": "button",
+          "text": {
+            "type": "plain_text",
+            "text": "Increase counter"
+          },
+          "action_id": "genui_action",
+          "value": "{\"op\":\"increment\",\"step\":1}",
+          "style": "primary"
+        }
+      ]
+    }
+  ]
+}

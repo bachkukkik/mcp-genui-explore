@@ -36,6 +36,11 @@ jobs:
           python-version: "3.12"
       - run: pip install --no-cache-dir -r tests/requirements.txt
       - run: python3 -m pytest tests/unit -v
+      - name: Go core tests (AC-GEN-011)
+        run: |
+          set -euo pipefail
+          docker run --rm -v "$PWD:/src" -w /src/app \
+            golang:1.27-alpine go test ./genui
       - name: Machine gates
         run: |
           set -euo pipefail
@@ -78,36 +83,14 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Build and start the service
-        run: docker compose up -d --build
+      # Builds the image, runs one container on :18090 with a token, drives real
+      # JSON-RPC, measures image size and idle RSS, then removes the container.
+      - name: Container E2E (AC-GEN-012, 013, 101, 102)
+        run: python3 tests/e2e/genui_e2e.py
 
-      - name: Wait for health
-        run: |
-          set -euo pipefail
-          for i in $(seq 1 30); do
-            if docker compose ps --format '{{.Health}}' service | grep -q healthy; then
-              echo "healthy after ${i}s"; exit 0
-            fi
-            sleep 1
-          done
-          echo "::error::service did not become healthy in 30s"
-          docker compose logs service
-          exit 1
-
-      - name: Install bats
-        run: |
-          set -euo pipefail
-          # Source install: apt's bats lives in universe, which act's local
-          # runner image lacks. This works on act and GitHub-hosted alike.
-          git clone --depth 1 https://github.com/bats-core/bats-core.git /tmp/bats
-          sudo /tmp/bats/install.sh /usr/local
-
-      - name: Bats E2E
-        run: bats tests/e2e/
-
-      - name: Service logs on failure
+      - name: Container logs on failure
         if: failure()
-        run: docker compose logs service
+        run: docker logs genui-e2e || true
 
   # ═══════════════════════════════════════════════════════════════
   # Guard: no credentials in the tracked tree (AGENTS.md §Security)

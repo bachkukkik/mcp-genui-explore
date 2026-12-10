@@ -120,7 +120,7 @@ deployment via a gitignored `docker-compose.override.yml`.
 │   ├── conftest.py        # Puts service/ on sys.path for the tests
 │   ├── requirements.txt   # Test-only deps
 │   ├── unit/              # pytest — pure logic (AC-X-0NN)
-│   ├── e2e/               # bats — running container (AC-X-1NN)
+│   ├── e2e/               # container tests — running image (AC-X-1NN)
 │   └── integration/       # pytest — cross-process (AC-X-2NN)
 ├── scratchpads/           # Agent scratch space (gitignored)
 └── .github/
@@ -168,13 +168,13 @@ pip install -r tests/requirements.txt
 # All tests (unit + integration)
 bash tests/run.sh
 
-# All three tiers, against a running container
-docker compose up -d --build && bash tests/run.sh --with-e2e
+# All three tiers (the e2e tier builds and removes its own container)
+bash tests/run.sh --with-e2e
 
 # One tier at a time
 python3 -m pytest tests/unit -v
 python3 -m pytest tests/integration -v
-bats tests/e2e/            # requires the container to be up
+python3 tests/e2e/genui_e2e.py   # builds the image, runs it, removes it
 
 # Machine gates (unit tier): pyramid, 80 columns, 20 KB per file
 python3 scripts/audit_pyramid.py

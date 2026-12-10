@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>GenUI Explorer</title>
+    <style>
+      :root {
+        --genui-fg: #1b1b1f;
+        --genui-bg: #f6f6f8;
+        --genui-muted: #6b6b76;
+        font-family: ui-sans-serif, system-ui, sans-serif;
+      }
+      body {
+        margin: 0;
+        padding: 16px;
+        color: var(--genui-fg);
+        background: var(--genui-bg);
+      }
+      #status {
+        margin-top: 12px;
+        font-size: 12px;
+        color: var(--genui-muted);
+      }
+    </style>
+  </head>
+  <body>
+    <main id="surface-root"></main>
+    <div id="status">loading…</div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

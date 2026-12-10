@@ -88,9 +88,9 @@ image.
 
 ## Success criteria
 
-Tests are **planned, not yet written**: the repo currently carries an example
-service, and this app has no code yet. Each AC names the test file that will
-carry it.
+AC-GEN-010..013, AC-GEN-101 and AC-GEN-102 are written and green in the
+vertical slice; the rest are still planned. Each AC names the test file that
+carries it, and the file exists unless this line says otherwise.
 
 - **AC-GEN-010** — `fly.toml` pins `shared-cpu-1x` with 256 MB of memory and
   sets auto-stop with no always-on machine.
@@ -98,15 +98,17 @@ carry it.
 
 - **AC-GEN-011** — An A2UI fixture translates into the expected Block Kit
   fixture, byte for byte.
-  _Verify:_ `tests/unit/test_blockkit_translate.py` (AC-GEN-011).
+  _Verify:_ `app/genui/genui_test.go` (AC-GEN-011, `go test ./genui`); the
+  fixtures it pins live in `tests/fixtures/`.
 
 - **AC-GEN-012** — `/mcp` lists the GenUI tool and the `ui://` app resource
   with mime type `text/html;profile=mcp-app`.
-  _Verify:_ `tests/unit/test_mcp_surface.py` (AC-GEN-012).
+  _Verify:_ `tests/e2e/genui_e2e.py` (AC-GEN-012) against a running
+  container — the claim is about the wire, so it is a wire test.
 
 - **AC-GEN-013** — A call with no PocketBase session, or a bad one, is rejected
   before any A2UI is generated.
-  _Verify:_ `tests/unit/test_auth_gate.py` (AC-GEN-013).
+  _Verify:_ `tests/e2e/genui_e2e.py` (AC-GEN-013).
 
 - **AC-GEN-014** — The A2UI fixture validates against A2UI v1.0 and the
   Markdown/Mermaid degrade path renders when a surface rejects the app.
@@ -140,9 +142,9 @@ carry it.
 | Expected behavior | Test file | Test IDs |
 |---|---|---|
 | `fly.toml` pins 256 MB `shared-cpu-1x` + auto-stop | `tests/unit/test_genui_config.py` | AC-GEN-010 |
-| A2UI fixture -> Block Kit fixture | `tests/unit/test_blockkit_translate.py` | AC-GEN-011 |
-| `/mcp` lists tool + `ui://` resource with the MCP App mime | `tests/unit/test_mcp_surface.py` | AC-GEN-012 |
-| Unauthenticated calls rejected via PocketBase auth | `tests/unit/test_auth_gate.py` | AC-GEN-013 |
+| A2UI fixture -> Block Kit fixture | `app/genui/genui_test.go` | AC-GEN-011 |
+| `/mcp` lists tool + `ui://` resource with the MCP App mime | `tests/e2e/genui_e2e.py` | AC-GEN-012 |
+| Unauthenticated calls rejected via PocketBase auth | `tests/e2e/genui_e2e.py` | AC-GEN-013 |
 | A2UI v1.0 validity + Markdown/Mermaid degrade path | `tests/unit/test_a2ui_fixture.py` | AC-GEN-014 |
 | Container builds, `/health` and `/` answer, image <= 50 MB | `tests/e2e/genui.bats` | AC-GEN-101 |
 | Idle RSS <= 64 MB | `tests/e2e/genui.bats` | AC-GEN-102 |
@@ -187,8 +189,9 @@ targets, and Slack is unverified.
 
 ## CI/CD Gate
 
-`AC-GEN-010..014` join the **unit** job, `AC-GEN-101..102` the **e2e** job,
-`AC-GEN-201` the **integration** job (`.github/workflows/ci.yml`). The three
-manual ACs are evidence, not gates: they land as a `docs/NN-*.md` verdict and
-the row in `docs/README.md` before the surface is called working. No PR merges
-with a red check.
+AC-GEN-010 and the Go half of AC-GEN-011 join the **unit** job
+(`tests/run.sh` runs `go test ./genui` beside pytest), AC-GEN-012, AC-GEN-013,
+AC-GEN-101 and AC-GEN-102 the **e2e** job, AC-GEN-201 the **integration** job
+(`.github/workflows/ci.yml`). The three manual ACs are evidence, not gates:
+they land as a `docs/NN-*.md` verdict and the row in `docs/README.md` before
+the surface is called working. No PR merges with a red check.

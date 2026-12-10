@@ -1,10 +1,23 @@
-# Docker Compose — Agentic Ready Repo Template
+# Docker Compose — mcp-genui-explorer
+#
+# No `ports:` mapping is tracked (AC-EXM-004): host access is a per-deployment
+# opt-in through the gitignored docker-compose.override.yml.
 services:
-  # ─── Python microservice ────────────────────────────────────
-  service:
-    build: ./service
+  genui:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    environment:
+      # Name only — the value comes from the untracked .env / deployment env.
+      MCP_BEARER_TOKEN: ${MCP_BEARER_TOKEN:-}
+    volumes:
+      - pb_data:/pb_data
+    # The image is scratch: the binary probes its own /health.
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      test: ["CMD", "/genui", "healthcheck"]
       interval: 5s
       timeout: 3s
       retries: 5
+
+volumes:
+  pb_data:

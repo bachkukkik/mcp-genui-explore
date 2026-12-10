@@ -1,0 +1,17 @@
+# Build context: the Dockerfile needs ui/ (source), app/ (module) and nothing
+# else. Keeping node_modules and the git tree out makes the ui stage cheap.
+.git
+.github
+.agents
+.claude
+.pytest_cache
+.playwright-cli
+ui/node_modules
+ui/dist
+pb_data
+docs
+kb
+scratchpads
+tests
+scripts
+service

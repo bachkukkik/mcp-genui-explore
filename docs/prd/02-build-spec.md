@@ -1,0 +1,194 @@
+# PRD 02 — Build Spec
+
+> Funnel stage 4 (intent). Grounded in the stage-2 source
+> `kb/raw/articles/2026-12-10-mcp-genui-hosting-evidence.md` and in PRD 01's
+> principles (`docs/prd/01-build-philosophy.md`). No layer-2 `kb/` page exists
+> yet, so claims cite the raw file inline; anything it does not state is
+> `[ASSUMPTION]`-marked. Targets and figures are intent, not measurements —
+> measurements belong in `docs/NN-*.md`.
+
+## Context
+
+The app is one Go binary built as a PocketBase extension: PocketBase supplies
+auth, data, realtime and files, and the app supplies A2UI generation plus the
+protocol adapters that carry it to each host. The goal is a single artifact that
+renders the same generated UI in Open WebUI, claude.ai, Slack and our own web
+UI, at a monthly cost near zero while idle.
+
+This topic fixes *what* ships and *which numbers count as done*. PRD 01 fixes
+*why* these are the choices.
+
+## Targets
+
+| ID | Target | How it is met | Cost shape |
+|---|---|---|---|
+| T1 | Local | `docker compose up` builds the one image; app on `:8080`, data in a named volume | $0 |
+| T2 | Self-host | Dokploy runs the same image on an existing VPS | VPS only |
+| T3 | Fly.io | Same image; `shared-cpu-1x` 256 MB, auto-stop, 1 GB volume | ~$0.16/mo idle |
+| T4 | PocketHost data tier (phase 2) | Stock PocketBase tenant reached over its REST API; app stays on T2/T3 | plan price, unpriced here |
+
+T4 is a data tier only. PocketHost states that custom binaries are not
+supported, so the app binary never runs there.
+
+## Surfaces
+
+| ID | Surface | Host | Transport | Format |
+|---|---|---|---|---|
+| S1 | MCP server | claude.ai, Open WebUI, any MCP client | streamable HTTP at `/mcp` (`modelcontextprotocol/go-sdk` `StreamableHTTPHandler`) | a tool returning A2UI plus a `ui://` app resource |
+| S2 | claude.ai custom connector | claude.ai web + desktop | the S1 server | MCP App, inline and side panel (`fullscreen`) |
+| S3 | Open WebUI MCP App | Open WebUI >= 0.13 | the S1 server | MCP App, inline only |
+| S4 | Slack app | a Slack workspace | Slack Events + interactivity endpoint | Block Kit, translated from A2UI |
+| S5 | Own web UI | our container | `GET /` + PocketBase auth | the same A2UI renderer bundle as S1 |
+
+S1 is the only server. S2 and S3 consume it unchanged; S5 mounts the same
+renderer bundle at `/`; S4 is the one adapter that rewrites the payload into a
+different host format.
+
+Open WebUI's Artifacts side panel is not a surface — it opens only for `html`
+or `svg` code fences in model text, not for tool output. Its MCP Apps support
+(v0.13.0) is the surface we target, inline only.
+
+## Stack
+
+| Layer | Choice | Note |
+|---|---|---|
+| Language | Go, pinned in `go.mod` when code lands | one static binary |
+| Auth + data | PocketBase as a Go module | SQLite in `pb_data`, `go:embed` assets |
+| MCP | `github.com/modelcontextprotocol/go-sdk` | `StreamableHTTPHandler`, `ui://` resource |
+| UI format | A2UI v1.0 | single authoring format, Apache-2.0 spec |
+| Renderer | one A2UI web renderer bundle, shared by S1 and S5 | [ASSUMPTION: Lit is the lightest option] |
+| Slack | Block Kit translator, no SDK required for phase 1 | JSON in, JSON out |
+
+## Data mode
+
+One small interface, two implementations:
+
+- **Embedded (default)** — the app calls PocketBase in-process; `pb_data` holds
+  everything. This is T1, T2 and T3.
+- **Remote (phase 2, T4)** — the same interface is served by a PocketBase REST
+  client pointed at a PocketHost tenant. The app is unchanged above the
+  interface.
+
+Keeping this behind one interface is what lets PRD 01 P6 hold without a
+rewrite: the adapter is chosen by configuration, not by build tag.
+
+## Cost budget
+
+| Target | Configuration | Idle $/month | One active tenant |
+|---|---|---|---|
+| Fly, auto-stop | 256 MB machine stopped, 1 GB volume, <= 50 MB rootfs | ~$0.16 | ~$2.34 while awake |
+| Fly, always-on | 256 MB started + 1 GB volume | $2.34 | $2.34 + $0.02/GB egress |
+| Self-host (Dokploy) | existing VPS, idle RSS <= 64 MB | $0 | $0 marginal |
+| PocketHost (T4) | stock PocketBase tenant | plan price, not captured | plan price |
+
+The Fly figure is $2.19 (started machine) + $0.15 (1 GB volume) = $2.34/month,
+which fits the $5 Free plan for a personal org. Idle with auto-stop is the
+volume plus the rootfs charge at $0.15/GB/month, about one cent for a 50 MB
+image.
+
+## Success criteria
+
+Tests are **planned, not yet written**: the repo currently carries an example
+service, and this app has no code yet. Each AC names the test file that will
+carry it.
+
+- **AC-GEN-010** — `fly.toml` pins `shared-cpu-1x` with 256 MB of memory and
+  sets auto-stop with no always-on machine.
+  _Verify:_ `tests/unit/test_genui_config.py` (AC-GEN-010).
+
+- **AC-GEN-011** — An A2UI fixture translates into the expected Block Kit
+  fixture, byte for byte.
+  _Verify:_ `tests/unit/test_blockkit_translate.py` (AC-GEN-011).
+
+- **AC-GEN-012** — `/mcp` lists the GenUI tool and the `ui://` app resource
+  with mime type `text/html;profile=mcp-app`.
+  _Verify:_ `tests/unit/test_mcp_surface.py` (AC-GEN-012).
+
+- **AC-GEN-013** — A call with no PocketBase session, or a bad one, is rejected
+  before any A2UI is generated.
+  _Verify:_ `tests/unit/test_auth_gate.py` (AC-GEN-013).
+
+- **AC-GEN-014** — The A2UI fixture validates against A2UI v1.0 and the
+  Markdown/Mermaid degrade path renders when a surface rejects the app.
+  _Verify:_ `tests/unit/test_a2ui_fixture.py` (AC-GEN-014).
+
+- **AC-GEN-101** — The container builds and serves `/health` and `/`, and the
+  image is <= 50 MB.
+  _Verify:_ `tests/e2e/genui.bats` (AC-GEN-101).
+
+- **AC-GEN-102** — Idle RSS stays <= 64 MB after 60 s with no requests.
+  _Verify:_ `tests/e2e/genui.bats` (AC-GEN-102).
+
+- **AC-GEN-201** — Remote data mode reads and writes a record through a
+  PocketHost tenant (phase 2).
+  _Verify:_ `tests/integration/test_pockethost_data_mode.py` (AC-GEN-201).
+
+- **AC-GEN-015** — claude.ai renders the app inline and, on request, in the
+  side panel.
+  _Verify:_ manual, recorded in a `docs/NN-*.md` doc.
+
+- **AC-GEN-016** — Open WebUI renders the app inline, and a click round-trips
+  through `tools/call` after confirmation.
+  _Verify:_ manual, recorded in a `docs/NN-*.md` doc.
+
+- **AC-GEN-017** — Slack shows the Block Kit message and a button click
+  round-trips through the interactivity endpoint.
+  _Verify:_ manual, recorded in a `docs/NN-*.md` doc.
+
+## Test mapping
+
+| Expected behavior | Test file | Test IDs |
+|---|---|---|
+| `fly.toml` pins 256 MB `shared-cpu-1x` + auto-stop | `tests/unit/test_genui_config.py` | AC-GEN-010 |
+| A2UI fixture -> Block Kit fixture | `tests/unit/test_blockkit_translate.py` | AC-GEN-011 |
+| `/mcp` lists tool + `ui://` resource with the MCP App mime | `tests/unit/test_mcp_surface.py` | AC-GEN-012 |
+| Unauthenticated calls rejected via PocketBase auth | `tests/unit/test_auth_gate.py` | AC-GEN-013 |
+| A2UI v1.0 validity + Markdown/Mermaid degrade path | `tests/unit/test_a2ui_fixture.py` | AC-GEN-014 |
+| Container builds, `/health` and `/` answer, image <= 50 MB | `tests/e2e/genui.bats` | AC-GEN-101 |
+| Idle RSS <= 64 MB | `tests/e2e/genui.bats` | AC-GEN-102 |
+| Remote data mode against PocketHost (phase 2) | `tests/integration/test_pockethost_data_mode.py` | AC-GEN-201 |
+| claude.ai inline + side panel render | manual, `docs/NN-*.md` | AC-GEN-015 |
+| Open WebUI inline render + click round-trip | manual, `docs/NN-*.md` | AC-GEN-016 |
+| Slack Block Kit message + button round-trip | manual, `docs/NN-*.md` | AC-GEN-017 |
+
+The hundreds digit encodes the tier — `0NN` unit, `1NN` e2e, `2NN` integration
+(AGENTS.md §5). Host renders are manual by nature: no CI runner has a claude.ai
+session or a Slack workspace, so their evidence is a recorded verdict doc.
+
+## Assumptions
+
+- [ASSUMPTION] Lit is the lightest A2UI renderer bundle for a `ui://` iframe and
+  a `/` page. Bundle size decides it; measure before pinning.
+- [ASSUMPTION] Idle RSS <= 64 MB is reachable for Go + PocketBase. PocketBase's
+  own baseline is not captured in the raw source.
+- [ASSUMPTION] A <= 50 MB image is reachable with a CGO-free build. SQLite
+  choice (pure-Go vs cgo) is the variable; PocketBase's driver decides it.
+- [ASSUMPTION] Slack cannot host MCP App iframes, so S4 is a Block Kit
+  rewrite rather than an MCP App. Verify against Slack's platform docs.
+- [ASSUMPTION] PocketHost's own plan price is compatible with P1. It is not
+  captured in the raw source and the data tier is phase 2.
+
+## Confidence
+
+**Low to medium** — targets and surface contracts are grounded in the raw
+source (Fly prices, MCP Apps delivery, Open WebUI and claude.ai behaviour,
+PocketHost binary limits). The size, memory and bundle figures are unmeasured
+targets, and Slack is unverified.
+
+## Source Attribution
+
+- Raw source — `kb/raw/articles/2026-12-10-mcp-genui-hosting-evidence.md`
+  (`source_url: https://pockethost.io/docs/custom-binaries`, ingested
+  2026-12-10): PocketHost binary policy, PocketBase Go extension, Fly prices,
+  Go MCP SDK, MCP Apps delivery, Open WebUI and claude.ai surfaces, A2UI v1.0.
+- Principle source — `docs/prd/01-build-philosophy.md` (P1–P7, rejected
+  alternatives).
+- Layer-2 page — none yet; the `llm-wiki` pass over `./kb/` is pending.
+
+## CI/CD Gate
+
+`AC-GEN-010..014` join the **unit** job, `AC-GEN-101..102` the **e2e** job,
+`AC-GEN-201` the **integration** job (`.github/workflows/ci.yml`). The three
+manual ACs are evidence, not gates: they land as a `docs/NN-*.md` verdict and
+the row in `docs/README.md` before the surface is called working. No PR merges
+with a red check.

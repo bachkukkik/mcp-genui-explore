@@ -1,8 +1,8 @@
-# [Project Name] — Product Requirements Document
+# mcp-genui-explorer — Product Requirements Document
 
-> Version: 0.1.0
-> Date: 2026-01-01
-> Status: **TEMPLATE** — Replace with project details
+> Version: 0.2.1
+> Date: 2026-12-10
+> Status: **Draft** — exploration charter, not a shipping contract
 > Knowledge Base: `kb/`
 
 ---
@@ -11,7 +11,8 @@
 
 This repository is the **real deployment repository** — the codebase the engineering team builds, tests, and ships to production.
 
-**Brand:** [Project name]. Tagline: [tagline].
+**Brand:** mcp-genui-explorer. Tagline: One GenUI, every host, near-zero
+idle cost.
 
 ## Funnel Position
 
@@ -32,7 +33,8 @@ Three sources feed this PRD set. When they conflict, this doctrine resolves:
 
 | # | Topic | Document | Status |
 |---|-------|----------|--------|
-| 01 | [Topic] | [docs/prd/01-topic.md](docs/prd/01-topic.md) | Template |
+| 01 | Build Philosophy | [docs/prd/01-build-philosophy.md](docs/prd/01-build-philosophy.md) | Draft |
+| 02 | Build Spec | [docs/prd/02-build-spec.md](docs/prd/02-build-spec.md) | Draft |
 | 03 | Output-Medium Doctrine | [docs/prd/03-output-medium-doctrine.md](docs/prd/03-output-medium-doctrine.md) | Accepted |
 | 04 | [gen-env script](docs/prd/04-gen-env-script.md) | Accepted |
 | 05 | STE Audit | [docs/prd/05-ste-audit.md](docs/prd/05-ste-audit.md) | Accepted |
@@ -72,3 +74,4 @@ encodes the tier, per the table above.
 |---------|------|---------|
 | 0.1.0 | 2026-01-01 | Template created. |
 | 0.2.0 | 2026-09-02 | Test tiers made executable; ID ranges encode the tier. |
+| 0.2.1 | 2026-12-10 | Project identity set to mcp-genui-explorer; PRD 01 (build philosophy) and PRD 02 (build spec) replace the example topic. |

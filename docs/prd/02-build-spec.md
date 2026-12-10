@@ -23,10 +23,10 @@ This topic fixes *what* ships and *which numbers count as done*. PRD 01 fixes
 
 | ID | Target | How it is met | Cost shape |
 |---|---|---|---|
-| T1 | Local | `docker compose up` builds the one image; app on `:8080`, data in a named volume | $0 |
+| T1 | Local | `docker compose up` builds the one image; app on `:8090`, data in a named volume | $0 |
 | T2 | Self-host | Dokploy runs the same image on an existing VPS | VPS only |
 | T3 | Fly.io | Same image; `shared-cpu-1x` 256 MB, auto-stop, 1 GB volume | ~$0.16/mo idle |
-| T4 | PocketHost data tier (phase 2) | Stock PocketBase tenant reached over its REST API; app stays on T2/T3 | per tenant, see Cost budget |
+| T4 | PocketHost data tier | Stock PocketBase tenant reached over its REST API; app stays on T2/T3 | per tenant, see Cost budget |
 
 T4 is a data tier only. PocketHost states that custom binaries are not
 supported, so the app binary never runs there.
@@ -53,7 +53,7 @@ or `svg` code fences in model text, not for tool output. Its MCP Apps support
 
 | Layer | Choice | Note |
 |---|---|---|
-| Language | Go, pinned in `go.mod` when code lands | one static binary |
+| Language | Go 1.27, pinned in `app/go.mod` | one static binary |
 | Auth + data | PocketBase as a Go module | SQLite in `pb_data`, `go:embed` assets |
 | MCP | `github.com/modelcontextprotocol/go-sdk` | `StreamableHTTPHandler`, `ui://` resource |
 | UI format | A2UI v1.0 | single authoring format, Apache-2.0 spec |
@@ -66,7 +66,7 @@ One small interface, two implementations:
 
 - **Embedded (default)** — the app calls PocketBase in-process; `pb_data` holds
   everything. This is T1, T2 and T3.
-- **Remote (phase 2, T4)** — the same interface is served by a PocketBase REST
+- **Remote (T4)** — the same interface is served by a PocketBase REST
   client pointed at a PocketHost tenant. The app is unchanged above the
   interface.
 
@@ -132,9 +132,10 @@ read 2026-12-10).
 ## Success criteria
 
 AC-GEN-010..014, AC-GEN-017, AC-GEN-101, AC-GEN-102, AC-GEN-201 and
-AC-GEN-202 are written and green; the rest are still planned. Each AC names the
-test file that carries it, and the file exists unless this line says
-otherwise.
+AC-GEN-202 are written and green. AC-GEN-015 and AC-GEN-016 are manual host
+runs recorded in `docs/11-genui-host-delivery.md`; AC-GEN-017's render half is
+the manual Slack run in the same doc. Each AC names the test file that carries
+it.
 
 - **AC-GEN-010** — `fly.toml` pins `shared-cpu-1x` with 256 MB of memory and
   sets auto-stop with no always-on machine.
@@ -175,10 +176,10 @@ otherwise.
 
 - **AC-GEN-101** — The container builds and serves `/health` and `/`, and the
   image is <= 50 MB.
-  _Verify:_ `tests/e2e/genui.bats` (AC-GEN-101).
+  _Verify:_ `tests/e2e/genui_e2e.py` (AC-GEN-101).
 
 - **AC-GEN-102** — Idle RSS stays <= 64 MB after 60 s with no requests.
-  _Verify:_ `tests/e2e/genui.bats` (AC-GEN-102).
+  _Verify:_ `tests/e2e/genui_e2e.py` (AC-GEN-102).
 
 - **AC-GEN-201** — With `GENUI_TENANTS` set, app data is read from and written
   to a stock PocketBase tenant over its REST API: the app authenticates as the
@@ -229,8 +230,8 @@ otherwise.
 | No token, bad token, `users` token, `_superusers` token, `?key=` | `tests/e2e/genui_e2e.py`, `tests/e2e/identity_e2e.py` | AC-GEN-013, AC-GEN-132 |
 | A2UI v1.0 validity + Markdown degrade path | `app/genui/genui_test.go` | AC-GEN-014 |
 | Markdown degrade text on the wire | `tests/e2e/genui_e2e.py` | AC-GEN-014 |
-| Container builds, `/health` and `/` answer, image <= 50 MB | `tests/e2e/genui.bats` | AC-GEN-101 |
-| Idle RSS <= 64 MB | `tests/e2e/genui.bats` | AC-GEN-102 |
+| Container builds, `/health` and `/` answer, image <= 50 MB | `tests/e2e/genui_e2e.py` | AC-GEN-101 |
+| Idle RSS <= 64 MB | `tests/e2e/genui_e2e.py` | AC-GEN-102 |
 | Remote data mode against a stock PocketBase tenant | `tests/integration/test_pockethost_data_mode.py` | AC-GEN-201 |
 | Tenant resolved from identity; cross-tenant read and write denied | `tests/integration/test_tenant_isolation.py` | AC-GEN-202 |
 | claude.ai inline + side panel render | manual, `docs/NN-*.md` | AC-GEN-015 |

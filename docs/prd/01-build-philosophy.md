@@ -78,8 +78,8 @@ on Go structs does not.
 
 **P6 — Same artifact everywhere.**
 One container image runs on Dokploy and Fly. PocketHost runs stock PocketBase as
-a tenant data layer; in phase 2 the app reaches it over the PocketBase REST API
-(remote data mode).
+a tenant data layer; the app reaches it over the PocketBase REST API (remote
+data mode, verified locally against two stock tenants).
 _Why:_ "works on my host" is not a deployment story. One image removes the
 per-host Dockerfile drift that eats a solo operator's time. PocketHost cannot
 run custom binaries, so it is used only where its contract allows — as data.
@@ -122,9 +122,9 @@ result from a real host is evidence; a paragraph about a host is not.
 | Raw source present in `kb/raw/`, body sha256 matches frontmatter | `tests/unit/test_genui_docs.py` | AC-GEN-002 |
 | Unstated claims flagged; no ephemeral path cited | `tests/unit/test_genui_docs.py` | AC-GEN-003 |
 
-The tests above are **planned, not yet written** — the repo currently carries an
-example service, not this app. Until they exist, this topic is guarded by the
-document audits named under *CI/CD Gate*.
+The tests above are **planned, not yet written**, so PRD 01's Success Criteria
+remain unverified and this topic stays Draft. Until they exist, the document
+audits named under *CI/CD Gate* guard this file.
 
 ## Assumptions
 

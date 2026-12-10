@@ -1,6 +1,6 @@
 # Dependabot config (AC-QC-006). The three ecosystems this repo actually uses:
 # github-actions keeps the SHA pins current (AC-QC-002's standing counterweight),
-# pip covers the test-only requirements, docker covers the service image + base.
+# pip covers the test-only requirements, docker covers the one image + base.
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -12,6 +12,6 @@ updates:
     schedule:
       interval: weekly
   - package-ecosystem: docker
-    directory: /service
+    directory: /
     schedule:
       interval: weekly

@@ -2,7 +2,7 @@
 
 Hermetic: a handful of file reads and the stdlib only — no subprocess, no service
 import, no transport. The subject of these tests is a tracked document (the Lifecycle
-section of AGENTS.md), not the example service.
+section of AGENTS.md), not the app.
 
 AGENTS.md's *Lifecycle — Zero to Deployment* section is the coding-agent entry point: a
 harness reads it and pastes its fenced blocks verbatim as the kickoff prompt and the

@@ -89,19 +89,19 @@ transport), so they run in the `unit` CI job.
 ```bash
 # The doctrine's three tripwires plus the cap guard — unit tier only.
 pytest tests/unit -q
-# -> 7 passed
+# -> 56 passed
 
 # The tiers the default runner exercises (unit + integration; e2e skipped without --with-e2e)
 bash tests/run.sh
-# -> 7 passed / 3 passed / e2e SKIPPED / RESULT: PASSED
+# -> 56 passed / go test ok / 7 passed / e2e SKIPPED / RESULT: PASSED
 
 # The cap guard's number. Characters, not bytes — see AC-CTX-001.
 LC_ALL=C.UTF-8 wc -m AGENTS.md
-# -> 19723 AGENTS.md
+# -> 19477 AGENTS.md
 
 # The standing-order anchor the tripwire keys on
 grep -n '^### 7\. Output-Medium Escalation' AGENTS.md
-# -> 253:### 7. Output-Medium Escalation
+# -> 323:### 7. Output-Medium Escalation
 
 # The raw source integrity: body sha256 must equal the frontmatter value
 python3 - <<'PY'
@@ -119,14 +119,13 @@ docker compose up -d --build
 bash tests/run.sh --with-e2e
 ```
 
-Expected: `7 passed`; `RESULT: PASSED` with the e2e tier skipped by default;
-`19723`; the heading line; the hash matching the frontmatter `sha256`.
+Expected: `56 passed`; `RESULT: PASSED` with the e2e tier skipped by default;
+`19477`; the heading line; the hash matching the frontmatter `sha256`.
 
 ## What Works
 
-- `bash tests/run.sh --with-e2e` starts the compose stack itself when it is down
-  and then runs the tier green (verified: `docker compose stop service` →
-  `--with-e2e` → `RESULT: PASSED`)
+- `bash tests/run.sh --with-e2e` builds the image and runs the container drivers
+  itself, then ends `RESULT: PASSED` (verified 2026-12-10).
 - `act push -j secret-scan` and `act push -j unit` verified green under real act
   on this host — the act-level job graph and runner image are exercised
 - All six Karpathy principles are grounded: `karpathy-guidelines` is ingested at
@@ -138,7 +137,7 @@ Expected: `7 passed`; `RESULT: PASSED` with the e2e tier skipped by default;
 - `AGENTS.md` carries the `### 7. Output-Medium Escalation` standing order, and
   its body names all five rungs, the `render → parse` rule, the `discardable`
   rule and the `(funnel rule 6)` pointer — AC-OM-001 passes.
-- `AGENTS.md` is 19,723 characters against the 20,000-character cap (277
+- `AGENTS.md` is 19,477 characters against the 20,000-character cap (523
   characters of headroom), so the added order does not truncate the file —
   AC-CTX-001 passes.
 - The raw source body's sha256 (`21961aa8…`) equals its frontmatter `sha256`, so
@@ -147,8 +146,8 @@ Expected: `7 passed`; `RESULT: PASSED` with the e2e tier skipped by default;
   `raw/articles/karpathy-output-medium-escalation.md` in its `sources:`
   frontmatter, and appears in `kb/index.md` under both Concepts and Raw
   Sources — AC-OM-003 passes.
-- The full default suite is green: 7 unit tests + 3 integration tests,
-  `RESULT: PASSED`.
+- The full default suite is green: 56 pytest unit tests, the Go packages, and
+  7 integration tests, `RESULT: PASSED`.
 - All four harness entry-point symlinks resolve (`CLAUDE.md`,
   `.github/copilot-instructions.md`, `.claude/skills`, `.claude/plugins`), and
   the secret-scan grep over tracked `.md` files is clean.
@@ -173,7 +172,7 @@ Expected: `7 passed`; `RESULT: PASSED` with the e2e tier skipped by default;
 ## Verdict
 
 **works** — The doctrine verifies end to end across all three layers it spans:
-the §7 standing order ships inside the 20,000-character cap with a 581-char
+the §7 standing order ships inside the 20,000-character cap with a 523-char
 headroom above the AC-CTX-003 floor, the raw sources' sha256 round-trips match,
 the concept page is indexed at `confidence: high` with every principle grounded
 in a raw ingest, the unit tripwires (AC-OM-001/002/003, AC-CTX-001/002/003) are

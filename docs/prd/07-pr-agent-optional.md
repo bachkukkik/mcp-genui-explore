@@ -8,14 +8,14 @@
 
 ## Summary
 
-Add an **optional, off-by-default** AI code-review job to the template. The job
+Add an **optional, off-by-default** AI code-review job to the repo. The job
 runs Qodo PR-Agent on `pull_request` events and posts a review as PR comments. A
 repo variable, not a secret, is the switch. A fresh clone inherits no model
 vendor and no credential requirement.
 
 ## Background
 
-An agentic PR review is the kind of capability this template should demonstrate
+An agentic PR review is the kind of capability this repo should demonstrate
 but not impose. PR-Agent (`qodo-ai/pr-agent`, Apache-2.0) reviews a diff and
 answers in the PR thread. It is distributed as a Docker-based GitHub Action and
 configured through dynaconf `SECTION__KEY` env overrides, so any
@@ -25,7 +25,7 @@ commented block, one install step, no effect until a maintainer asks for it.
 [ASSUMPTION] Apache-2.0 licensing and the dynaconf override behavior are taken
 from the upstream project and its release notes, not from a `kb/` page.
 [ASSUMPTION] A custom OpenAI-compatible base URL is the normal deployment shape
-for this template's users.
+for this repo's users.
 
 ## Objective
 

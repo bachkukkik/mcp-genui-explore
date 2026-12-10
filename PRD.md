@@ -1,6 +1,6 @@
 # mcp-genui-explorer — Product Requirements Document
 
-> Version: 0.4.0
+> Version: 0.5.0
 > Date: 2026-12-10
 > Status: **Draft** — exploration charter, not a shipping contract
 > Knowledge Base: `kb/`
@@ -61,11 +61,11 @@ Every PRD topic must satisfy:
 
 | Tier | Directory | Runner | CI Job | ID range | Covers |
 |------|-----------|--------|--------|----------|--------|
-| Unit + Component | `tests/unit/` | pytest | `unit` | `AC-X-0NN` | Pure logic, no transport |
-| E2E | `tests/e2e/` | bats | `e2e` | `AC-X-1NN` | Full flows against a running container |
-| Integration | `tests/integration/` | pytest | `integration` | `AC-X-2NN` | Cross-process / persistence |
+| Unit + Component | `tests/unit/`, `app/*_test.go` | pytest + `go test` | `unit` | `AC-GEN-0NN` | Pure logic, no transport |
+| E2E | `tests/e2e/` | `python3` drivers | `e2e` | `AC-GEN-1NN` | Full flows against the built image or binary |
+| Integration | `tests/integration/` | pytest | `integration` | `AC-GEN-2NN` | Cross-process / persistence |
 
-**Test ID convention:** `AC-<DOMAIN>-NNN` (e.g., `AC-EXM-001`). The hundreds digit
+**Test ID convention:** `AC-<DOMAIN>-NNN` (e.g., `AC-GEN-001`). The hundreds digit
 encodes the tier, per the table above.
 
 **CI gate:** All CI jobs must pass before merge. No PR merges with a red test.
@@ -79,3 +79,4 @@ encodes the tier, per the table above.
 | 0.2.1 | 2026-12-10 | Project identity set to mcp-genui-explorer; PRD 01 (build philosophy) and PRD 02 (build spec) replace the example topic. |
 | 0.3.0 | 2026-12-10 | PRD 08 (identity & RBAC): per-surface identity, the built-in OAuth 2.1 authorization server for MCP hosts, one `authorize()` gate, Slack account binding, and removal of the `?key=` token fallback. |
 | 0.4.0 | 2026-12-10 | PRD 11 (role administration): an admin-only `/admin` console, `/api/admin` JSON API and `set_user_roles` MCP tool, all writing roles through one guarded path. |
+| 0.5.0 | 2026-12-10 | Template conversion: the Python demo service is removed; the test tiers name the Go binary, the Vite UI and the Python e2e drivers; PRD 02 literals (port, test files) match the code. |

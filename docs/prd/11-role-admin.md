@@ -178,7 +178,9 @@ in this one.
 
 AC-GEN-050..053 run in the **unit** job: `tests/run.sh` invokes
 `go test ./...`, which carries `app/admin_test.go`. AC-GEN-150..153 run in
-the **e2e** job through `tests/e2e/admin_e2e.py`; the driver builds and starts
-the binary itself, so it also runs where Docker is absent. Both jobs are
-gated by `scripts/audit-chars.py`, `scripts/audit-size.py` and the `doctrine`
-and `secret-scan` jobs. No PR merges with a red check.
+the **e2e** tier through `tests/e2e/admin_e2e.py`; the driver builds and starts
+the binary itself, so it runs in `bash tests/run.sh --with-e2e` on a host with
+Go. The GitHub e2e job has Docker but no Go toolchain, so it runs the image
+drivers only until the job provisions Go. Both jobs are gated by
+`scripts/audit-chars.py`, `scripts/audit-size.py` and the `doctrine` and
+`secret-scan` jobs. No PR merges with a red check.

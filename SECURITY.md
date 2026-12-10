@@ -2,10 +2,10 @@
 
 ## Scope
 
-This repository is a **template**: it ships no hosted service, no user data, and
-no live secrets. A report is most useful when it targets something the template
-itself configures — a workflow, a pinned action, a scanning gap, or a default a
-downstream project would inherit.
+This repository ships a **self-hosted service**: one Go binary with embedded
+PocketBase, reachable through Dokploy or Fly.io. A report is most useful when it
+targets the app (OAuth, the role/tenant gates, Slack signature verification, the
+`scratch` image), a workflow, a pinned action, or a scanning gap.
 
 ## Reporting a vulnerability
 

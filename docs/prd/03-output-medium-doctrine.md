@@ -6,7 +6,7 @@
 
 ## Context
 
-The template repo's `AGENTS.md` is the single agent instruction file every
+This repo's `AGENTS.md` is the single agent instruction file every
 harness symlink resolves to, and it is delivered whole only while it stays under
 the harness context-file cap (20,000 characters). The repo already carries a
 verified *AGENTS.md context budget* doctrine
@@ -91,7 +91,7 @@ No PR merges with a red test. The `AC-CTX-001` tripwire is the cap guard;
   explainer videos are generated artifacts the author is bullish on.
 - [ASSUMPTION] The "discardable artifact" rule is taken literally from the post's
   "large, custom, discardable software artifacts" phrasing, but applying it as a
-  standing order to *this* template repo's agents is an inference.
+  standing order to this repo's agents is an inference.
 - [ASSUMPTION] Numbering the standing order exactly "§7" is satisfied by
   appending it as Standing Order 7; existing cross-references (`§5`, `§6`,
   `§Security`) must keep resolving after the edit.

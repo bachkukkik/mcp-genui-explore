@@ -2,7 +2,7 @@
 
 Hermetic: file reads + the stdlib only — no subprocess, no network, no service
 import. The subjects are tracked config files (workflows, governance files), not
-the example service.
+the app.
 
 This is the machine-checkable half of PRD 06's 80/20 codification split
 (docs/prd/06-quality-controls.md): workflow hygiene (AC-QC-001..004), governance
@@ -177,7 +177,7 @@ def test_ac_qc_006_dependabot_covers_actions_pip_docker():
     missing = {"github-actions", "pip", "docker"} - ecosystems
     assert not missing, (
         f"dependabot.yml is missing ecosystems: {sorted(missing)}. github-actions keeps "
-        "the SHA pins current; pip covers tests/; docker covers the service image "
+        "the SHA pins current; pip covers tests/; docker covers the one image "
         "(kb/concepts/scanning-without-advanced-security.md)."
     )
 

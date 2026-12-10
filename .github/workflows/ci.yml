@@ -1,9 +1,9 @@
-# CI Pipeline — Agentic Ready Repo Template
+# CI Pipeline — mcp-genui-explorer
 #
-# Local-first (AGENTS.md §6): run the unit / integration / secret-scan jobs green
-# under `act` before opening a PR. The e2e job builds and starts containers — read
-# the warning in AGENTS.md §6 before running it under `act` on a host that also
-# runs a live deployment of this compose project.
+# Local-first (AGENTS.md §6): run the unit / integration / secret-scan / doctrine
+# jobs green under `act` before opening a PR. The e2e job builds and starts a
+# container — read the warning in AGENTS.md §6 before running it under `act` on a
+# host that also serves this compose project.
 name: CI
 
 on:
@@ -50,6 +50,11 @@ jobs:
 
   # ═══════════════════════════════════════════════════════════════
   # Tier 2: integration — cross-process / persistence, no container
+  #
+  # The tenant tests need a Go toolchain and a stock PocketBase binary at
+  # ~/.local/pb/pocketbase; this runner installs neither, so they skip (pytest
+  # skip, not pass). Run them locally, or provision both, before citing this
+  # tier as tenant coverage.
   # ═══════════════════════════════════════════════════════════════
   integration:
     name: Integration Tests
@@ -69,7 +74,12 @@ jobs:
       - run: python3 -m pytest tests/integration -v
 
   # ═══════════════════════════════════════════════════════════════
-  # Tier 3: e2e — bats against the running container
+  # Tier 3: e2e — Python drivers against the built image
+  #
+  # ubuntu-latest has Docker, so these drivers build the image and run one
+  # container on :18090. admin_e2e.py starts its own binary from source, which
+  # needs a Go toolchain this runner does not install — it runs in
+  # `bash tests/run.sh --with-e2e` on a host with Go.
   # ═══════════════════════════════════════════════════════════════
   e2e:
     name: Docker E2E

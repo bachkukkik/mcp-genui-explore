@@ -7,6 +7,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
+export PATH="$HOME/.local/go/bin:$PATH"
 
 WITH_E2E=0
 [ "${1:-}" = "--with-e2e" ] && WITH_E2E=1
@@ -14,7 +15,7 @@ WITH_E2E=0
 # Set to 1 in a project whose integration tier reaches shared infrastructure — a real
 # broker, a shared database, anything another team also uses. The tier then runs only
 # with RUN_INTEGRATION_TESTS=1 in the environment, so a routine `bash tests/run.sh`
-# cannot write to live state (AGENTS.md §5). This template's integration tests are
+# cannot write to live state (AGENTS.md §5). This repo's integration tests are
 # hermetic, so it ships at 0.
 INTEGRATION_NEEDS_OPT_IN=0
 
@@ -25,14 +26,16 @@ python3 -m pytest tests/unit -v || fail=1
 
 echo
 echo "==> Tier 1b: Go (AC-GEN-011, AC-GEN-014 markdown, AC-GEN-017 signing)"
-if ! command -v docker >/dev/null 2>&1; then
-  echo "SKIPPED (docker not available — run 'go test ./...' inside app/)"
-else
+if command -v go >/dev/null 2>&1; then
   # The portable core is Go; its fixtures are shared with the Python tier.
   # ./... rather than ./genui so the Slack signing tests (AC-GEN-017) run too.
+  (cd "$ROOT/app" && go test ./...) || fail=1
+elif command -v docker >/dev/null 2>&1; then
   docker run --rm -u "$(id -u):$(id -g)" -v "$ROOT:/src" -w /src/app \
     -e GOMODCACHE=/tmp/gomod -e GOCACHE=/tmp/gocache \
     golang:1.27-alpine go test ./... || fail=1
+else
+  echo "SKIPPED (no Go toolchain and no docker — run 'go test ./...' inside app/)"
 fi
 
 echo
@@ -49,8 +52,8 @@ echo "==> Tier 3/3: e2e"
 if [ "$WITH_E2E" -eq 0 ]; then
   echo "SKIPPED (re-run with --with-e2e)"
 elif ! command -v docker >/dev/null 2>&1; then
-  # admin_e2e.py builds and runs the binary itself, so it needs no Docker.
-  # The container drivers above it do, and are skipped without it.
+  # admin_e2e.py builds and runs the binary itself, so it needs no Docker —
+  # but it does need Go. The container drivers above it need Docker.
   echo "SKIPPED container drivers (docker not available)"
   python3 tests/e2e/admin_e2e.py || fail=1
 else

@@ -1,7 +1,9 @@
-# Agentic Ready Repo Template
+# mcp-genui-explorer
 
-> Starter skeleton for agent-driven development. Follows the slash-storefront
-> doctrine: AGENTS.md → PRD.md → kb/ → tests/ → CI.
+> One Go binary with embedded PocketBase that serves an MCP + A2UI generative-UI
+> app to claude.ai, Open WebUI, Slack and its own web UI. Self-hostable on
+> Dokploy and deployable to Fly.io. Follows the slash-storefront doctrine:
+> AGENTS.md → PRD.md → kb/ → tests/ → CI.
 
 ## Document Funnel
 
@@ -39,13 +41,16 @@ instruction.
 
 ```bash
 # Clone and set up
-git clone <repo-url>
-cd template-agentic-ready-repo
+git clone https://github.com/bachkukkik/mcp-genui-explorer.git
+cd mcp-genui-explorer
 
-# Start services
-docker compose up -d
+# Start the app (Go + PocketBase; the image builds ui/ then the binary)
+docker compose up -d --build
 
-# Run tests (unit + integration; --with-e2e adds the container tier)
+# Go unit tier (Go 1.27+)
+(cd app && go vet ./... && go test ./...)
+
+# Run tests (pytest unit + integration; --with-e2e adds the container drivers)
 bash tests/run.sh
 bash tests/run.sh --with-e2e
 
@@ -75,10 +80,11 @@ python3 scripts/gen-env.py --update
 
 | Service | Port | Technology | Purpose |
 |---------|------|------------|---------|
-| service | 8000 | Python 3.12 stdlib HTTP | Example microservice with /health, / endpoints |
+| genui | 8090 | Go 1.27 + PocketBase (embedded) | MCP + A2UI app, OAuth 2.1, Slack, admin, web UI |
 
-The container port is 8000. No host port is bound by default; opt in per
-deployment via a gitignored `docker-compose.override.yml`.
+The container port is 8090. No host port is bound by default; opt in per
+deployment via a gitignored `docker-compose.override.yml`. Fly.io uses the same
+image (`fly.toml`, internal port 8090, `shared-cpu-1x` 256 MB, auto-stop).
 
 ## Repository Structure
 
@@ -96,10 +102,22 @@ deployment via a gitignored `docker-compose.override.yml`.
 ├── .env.example           # Environment variable template
 ├── .gitignore             # Standard ignores for agentic repos
 ├── .credentials/          # Live credential files — gitignored; only *.example tracked
-├── docker-compose.yml     # Service orchestration
-├── service/               # Python microservice
-│   ├── Dockerfile
-│   └── src/main.py        # HTTP server with /health and /; route() is pure
+├── .dockerignore          # Build context: app/ + ui/ only
+├── Dockerfile             # node (ui) → golang (binary) → scratch
+├── docker-compose.yml     # One service, no tracked host port
+├── fly.toml               # Fly.io: shared-cpu-1x 256 MB, auto-stop, pb_data
+├── app/                   # Go module — the one binary
+│   ├── main.go            # routes; go:embed web/index.html
+│   ├── mcp.go             # MCP server: A2UI tool + ui:// app resource
+│   ├── genui/             # A2UI → Block Kit / Markdown transforms
+│   ├── oauth.go           # OAuth 2.1 authorization server
+│   ├── identity*.go       # identity store, roles, tenant, link nonces
+│   ├── admin.go           # /admin console + /api/admin JSON API
+│   ├── slack.go           # signed slash command + interactivity
+│   ├── data.go            # embedded / remote data plane
+│   ├── web/index.html     # Placeholder for `go build` outside Docker
+│   └── go.mod
+├── ui/                    # Vite UI source; dist/index.html is embedded
 ├── kb/                    # Knowledge base — llm-wiki layout, tracked
 │   ├── SCHEMA.md          # KB conventions + tag taxonomy
 │   ├── index.md           # Page catalog (llm-wiki-maintained)
@@ -110,18 +128,19 @@ deployment via a gitignored `docker-compose.override.yml`.
 │   ├── comparisons/       # Side-by-side analyses
 │   ├── queries/           # Filed query results
 │   └── _archive/          # Superseded material (never deleted)
-├── docs/                # Three doc layers — intent, gaps, verified reality
-│   ├── README.md        # Verdict catalog for the NN status docs
-│   ├── NN-slug.md       # Empirical status docs (What/Why/How/Works/Fails/Verdict)
-│   ├── gaps/            # kb ↔ prd and prd ↔ code divergences
-│   └── prd/             # Topic PRDs with SC + test mapping (intent)
-├── tests/               # Three-tier test suite — each tier has a runner AND a CI job
-│   ├── run.sh             # Master test runner (--with-e2e adds the container tier)
-│   ├── conftest.py        # Puts service/ on sys.path for the tests
-│   ├── requirements.txt   # Test-only deps
-│   ├── unit/              # pytest — pure logic (AC-X-0NN)
-│   ├── e2e/               # container tests — running image (AC-X-1NN)
-│   └── integration/       # pytest — cross-process (AC-X-2NN)
+├── docs/                  # Three doc layers — intent, gaps, verified reality
+│   ├── README.md          # Verdict catalog for the NN status docs
+│   ├── NN-slug.md         # Empirical status docs (What/Why/How/Works/Fails/Verdict)
+│   ├── gaps/              # kb ↔ prd and prd ↔ code divergences
+│   └── prd/               # Topic PRDs with SC + test mapping (intent)
+├── tests/                 # Three-tier test suite — each tier has a runner AND a CI job
+│   ├── run.sh             # Master runner (--with-e2e adds the container drivers)
+│   ├── requirements.txt   # Test-only deps (pytest, pyyaml)
+│   ├── unit/              # pytest — repo, doc and config logic (AC-GEN-0NN)
+│   ├── integration/       # pytest — tenants + remote data (AC-GEN-2NN)
+│   ├── e2e/               # Python drivers against the image/binary (AC-GEN-1NN)
+│   └── fixtures/          # A2UI, Block Kit and Markdown fixtures
+├── scripts/               # Audit and env tooling
 ├── scratchpads/           # Agent scratch space (gitignored)
 └── .github/
     ├── copilot-instructions.md  # symlink → ../AGENTS.md
@@ -165,34 +184,38 @@ is a repo defect, not a preference.
 # Test deps (pytest + pyyaml), as in ci.yml's unit job
 pip install -r tests/requirements.txt
 
-# All tests (unit + integration)
+# All tests (pytest unit + integration, then Go unit)
 bash tests/run.sh
 
-# All three tiers (the e2e tier builds and removes its own container)
+# All three tiers (the e2e drivers build and remove their own container)
 bash tests/run.sh --with-e2e
 
 # One tier at a time
 python3 -m pytest tests/unit -v
 python3 -m pytest tests/integration -v
+(cd app && go vet ./... && go test ./...)
 python3 tests/e2e/genui_e2e.py   # builds the image, runs it, removes it
+python3 tests/e2e/identity_e2e.py --skip-build
+python3 tests/e2e/admin_e2e.py   # builds and runs the binary, no Docker
 
-# Machine gates (unit tier): pyramid, 80 columns, 20 KB per file
+# Machine gates (unit tier): pyramid, 80 columns, 20 KB per file, STE prose
 python3 scripts/audit_pyramid.py
 python3 scripts/audit-chars.py        # strict by default; --advisory to report
 python3 scripts/audit-size.py
+python3 scripts/audit-ste.py
 
 # Staged secret check (AGENTS.md § 4)
 git diff --cached | grep -iE '(api_key|secret|token|password)' || echo "Clean"
 ```
 
 Test IDs follow `AC-<DOMAIN>-NNN`, where the hundreds digit names the tier:
-`0NN` unit, `1NN` e2e, `2NN` integration (AGENTS.md §5).
+`0NN` unit, `1NN` e2e, `2NN` integration (AGENTS.md §5). The domain is `GEN`.
 
 ## Recommended Agent Skills
 
 AGENTS.md mandates several skills across its orchestration pipeline and Standing
 Orders (§7 *Output-Medium Escalation* names four of them: the rung skills at the
-bottom of the table). Only `root-cause` is vendored into this template (at
+bottom of the table). Only `root-cause` is vendored into this repo (at
 `.agents/skills/root-cause/`, because the root-cause gate and the `investigator`
 sub-agent depend on its exact procedure). Install the rest yourself. Two install
 targets:

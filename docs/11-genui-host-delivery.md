@@ -111,10 +111,10 @@ message in place, 3 to 4.
 
 | Gap | State |
 |---|---|
-| Auth | PRD 08 landed: OAuth 2.1 for MCP hosts, roles on `users`, Slack binding. A manual host re-run is pending (AC-GEN-040..043) |
-| Remote data mode | AC-GEN-201 not built (PocketHost tenant) |
-| Degrade path | AC-GEN-014 not built |
-| Fly.io | `fly.toml` exists, target not deployed |
+| Auth | PRD 08 landed; the manual host re-run is `docs/12-identity-hosts.md` |
+| Remote data mode | Built after this run; AC-GEN-201/202 green (PRD 02, docs/12) |
+| Degrade path | Built; AC-GEN-014 green (PRD 02) |
+| Fly.io | Deployed after this run: `mcp-genui-explorer.fly.dev` (docs/12) |
 | Slack in CI | The e2e test cannot sign a real `response_url`, so the CA defect escapes CI |
 | Token transport | Resolved: `?key=` is removed; only `Authorization: Bearer` is read |
 
@@ -178,8 +178,9 @@ Manual host checks:
 - **Static shared token (historical)** — one bearer token served every host
   and user during this run; PRD 08 replaces it with per-user OAuth tokens for
   MCP hosts, keeping the static token as a service principal only.
-- **Unbuilt phase-2 paths** — remote data mode (AC-GEN-201), the degrade path
-  (AC-GEN-014) and the Fly.io target (`fly.toml` only) have no run.
+- **Paths unbuilt at this run (historical)** — remote data mode (AC-GEN-201),
+  the degrade path (AC-GEN-014) and the Fly.io target had no run then; all three
+  landed after this run (PRD 02, docs/12).
 
 ## Resolution
 
@@ -197,8 +198,8 @@ Manual host checks:
   side panel.
 - PRD 08 adds PocketBase user auth and OAuth 2.1 for MCP hosts; the static
   token remains only as a service principal.
-- Each gap has an AC or a plan entry in PRD 02; the Fly deploy waits for a
-  decision, and the two ACs stay open there.
+- Each gap has an AC or a plan entry in PRD 02; the Fly deploy and the two ACs
+  landed after this run (PRD 02, docs/12).
 
 ## Verdict
 

@@ -1,7 +1,7 @@
 """Unit tier — the potato-pyramid gate. IDs: AC-PYR-0NN (scripts/audit_pyramid.py).
 
 Hermetic: the auditor is loaded by path and driven in-process with
-main(argv, root=tmp_path) over a synthetic tree — no network, no service import.
+main(argv, root=tmp_path) over a synthetic tree — no network, no app import.
 AC-PYR-001 proves every foundation fires on known slop; AC-PYR-002 proves a clean
 tree stays green; AC-PYR-003 pins the --json contract; AC-PYR-004 runs the CLI on
 the repo itself, so the unit tier holds the gate; AC-PYR-005 pins the exact
@@ -103,7 +103,7 @@ def _write(root, relative, text):
 
 def _sloppy_tree(root):
     """A tree where all three foundations must fail, plus one linked TODO."""
-    _write(root, "service/pkg/sloppy.py", SLOPPY)
+    _write(root, "scripts/pkg/sloppy.py", SLOPPY)
     _write(root, "scripts/orphan.py", "VALUE = 1\n")
     _write(root, "tests/unit/test_orphan.py", '"""Mentions nothing useful."""\n')
     _write(root, ".env.example", FAT_ENV)
@@ -111,7 +111,7 @@ def _sloppy_tree(root):
 
 def _clean_tree(root):
     """A tree where all three foundations pass."""
-    _write(root, "service/pkg/helper.py", CLEAN)
+    _write(root, "scripts/pkg/helper.py", CLEAN)
     _write(root, "tests/unit/test_helper.py", '"""Covers helper.greet."""\n')
 
 
@@ -185,7 +185,7 @@ def test_pyramid_real_repo_gate():
 def test_pyramid_max_consec_exact_run(tmp_path, capsys):
     """AC-PYR-005: a 7-line run fires once at its first line; 3 lines stay silent."""
     consec_runs = "# one.\n" * 7 + "\n" + "# two.\n" * 3 + "\nVALUE = 1\n"
-    _write(tmp_path, "service/pkg/consec.py", consec_runs)
+    _write(tmp_path, "scripts/pkg/consec.py", consec_runs)
     _write(tmp_path, "tests/unit/test_consec.py", '"""Covers consec."""\n')
 
     assert pyramid.main([], root=tmp_path) == 1
@@ -216,8 +216,8 @@ def test_pyramid_real_repo_totals_include_extra_files():
 def test_pyramid_budgets_tiny_files(tmp_path, capsys):
     """AC-PYR-007: the comment budget applies to every scanned file, however small."""
     assert pyramid.MIN_LINES_FOR_RATIO == 0, "no size floor: every file is budgeted"
-    _write(tmp_path, "service/pkg/tiny_over.py", TINY_OVER)
-    _write(tmp_path, "service/pkg/tiny_under.py", TINY_UNDER)
+    _write(tmp_path, "scripts/pkg/tiny_over.py", TINY_OVER)
+    _write(tmp_path, "scripts/pkg/tiny_under.py", TINY_UNDER)
     _write(tmp_path, "tests/unit/test_tiny.py",
            '"""Covers tiny_over and tiny_under, small and budgeted all the same."""\n')
 

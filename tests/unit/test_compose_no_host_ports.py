@@ -1,11 +1,11 @@
-"""Unit tier — compose host-port contract. IDs: AC-EXM-004, AC-EXM-005.
+"""Unit tier — compose host-port contract. IDs: AC-GEN-006, AC-GEN-007.
 
-Hermetic: `git ls-files` plus file reads — no docker, no network, no service
+Hermetic: `git ls-files` plus file reads — no docker, no network, no app
 import. The subjects are the tracked compose files and the tracked `.gitignore`.
 
-A template is cloned to start many projects, and several derived projects may
-share one Docker host. A tracked host port therefore collides. Host access stays
-a per-deployment opt-in through the gitignored override file
+The app is self-hosted behind a reverse proxy (Dokploy) or on Fly, and several
+deployments may share one Docker host. A tracked host port therefore collides.
+Host access stays a per-deployment opt-in through the gitignored override file
 (docs/01-service-architecture.md).
 """
 import subprocess
@@ -49,7 +49,7 @@ def _ports_mappings(text):
 
 
 def test_ac_exm_004_no_tracked_compose_file_binds_a_host_port():
-    """AC-EXM-004: no tracked compose file carries a `ports:` mapping."""
+    """AC-GEN-006: no tracked compose file carries a `ports:` mapping."""
     files = _tracked_compose_files()
     assert "docker-compose.yml" in files, (
         f"the base compose file is not in the tracked set: {files}"
@@ -66,7 +66,7 @@ def test_ac_exm_004_no_tracked_compose_file_binds_a_host_port():
 
 
 def test_ac_exm_005_override_path_is_gitignored():
-    """AC-EXM-005: the documented host-port opt-in path stays gitignored."""
+    """AC-GEN-007: the documented host-port opt-in path stays gitignored."""
     text = (REPO_ROOT / ".gitignore").read_text(encoding="utf-8")
     lines = [line.strip() for line in text.splitlines()]
     ignored = any(

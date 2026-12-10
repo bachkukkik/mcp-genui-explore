@@ -55,9 +55,9 @@ inferred from size:
 |---|---|---|---|---|---|---|
 | before — `main` @ `7fb3d0c` | 29,598 | 30,347 | `a206cef8f12fb3b0` | 18,202 chars | `False` | 1 |
 | after trim — `c606e69` | 19,165 | 19,357 | `0493b4511717c643` | 19,179 chars | `True` | 0 |
-| after §7 — this branch | 19,723 | 19,929 | `f2808dc9054454cb` | 19,737 chars | `True` | 0 |
+| after §7 — `f2808dc` | 19,723 | 19,929 | `f2808dc9054454cb` | 19,737 chars | `True` | 0 |
 | after codegraph trim — `main` @ `11b00e1` | 19,419 | 19,419+ | — | 19,433 chars | `True` | 0 |
-| after lifecycle restructure — this branch | 19,460 | 19,709 | `2b1d26c119c071bd` | — | `True` | 0 |
+| after lifecycle restructure — `2b1d26c` | 19,460 | 19,709 | `2b1d26c119c071bd` | — | `True` | 0 |
 
 (§-row sha256 was captured pre-trim; the headroom-trim row's builder run was not
 re-hashed — the verbatim/probe evidence above carries.)
@@ -128,11 +128,11 @@ reads — no subprocess, no service import.
 ```bash
 # Size in both readings — chars is the binding one.
 # NB: under a non-UTF-8 locale (here LC_ALL=C) wc -m silently counts BYTES and matches
-# wc -c. This file carries 106 non-ASCII characters, so the two readings differ by 206.
+# wc -c. This file carries 125 non-ASCII characters, so the two readings differ by 243.
 LC_ALL=C.UTF-8 wc -m AGENTS.md
-# -> 19460 AGENTS.md
+# -> 19477 AGENTS.md
 wc -c AGENTS.md
-# -> 19709 AGENTS.md
+# -> 19720 AGENTS.md
 
 # The headroom floor + host-cap override, exercised
 AGENTS_MD_CAP_CHARS=19800 python3 -m pytest tests/unit/test_agents_md_budget.py -v
@@ -149,7 +149,7 @@ out = pb.build_context_files_prompt(cwd=".", context_length=None)
 warn = [w for w in (pb.drain_truncation_warnings() or []) if "TRUNCATED" in w]
 print("chars", len(raw), "| verbatim", raw in out, "| warnings", warn)
 PY
-# -> chars 19460 | verbatim True | warnings []
+# -> chars 19477 | verbatim True | warnings []
 
 # The tripwire, via the repo's own runner
 bash tests/run.sh
@@ -158,14 +158,14 @@ bash tests/run.sh
 sha256sum AGENTS.md
 ```
 
-Expected: `LC_ALL=C.UTF-8 wc -m` reports 19,460; the probe prints
+Expected: `LC_ALL=C.UTF-8 wc -m` reports 19,477; the probe prints
 `verbatim True` with an empty warning list; the unit tier is green and the
 override probe turns AC-CTX-003 red as documented.
 
 ## What Works
 
-- `AGENTS.md` is delivered whole — 19,460 chars against a 20,000-char cap, with
-  540 chars (2.7%) of headroom, above the 500-char floor
+- `AGENTS.md` is delivered whole — 19,477 chars against a 20,000-char cap, with
+  523 chars (2.6%) of headroom, above the 500-char floor
 - The real prompt builder returns the file verbatim (`raw in out == True`) and
   queues **zero** `TRUNCATED` warnings, down from one at 29,598 chars
 - The five funnel/harness contract regions are byte-identical, the `sub` block
@@ -207,5 +207,5 @@ truncation warnings, all contract regions and all ten funnel rules survive, and
 three hermetic tripwires now fail loudly on: regression over the cap
 (AC-CTX-001), a host-pinned cap exported into the environment (AC-CTX-002), and
 headroom exhaustion before the cap is reached (AC-CTX-003, floor 500 chars —
-current headroom 540). The locale dependence of `wc -m` remains an operator
+current headroom 523). The locale dependence of `wc -m` remains an operator
 trap, but the binding assertions are Python-side and immune.

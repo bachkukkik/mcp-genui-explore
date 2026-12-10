@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Potato-pyramid gate — layers 1-3 of Lauren Tan's inverse pyramid.
 
-Stdlib-only. Reads the repo's tracked Python under service/ and scripts/ (git
-ls-files, so untracked scratchpads never fail the gate) and checks the three
+Stdlib-only. Reads the repo's tracked Python under scripts/ (git ls-files,
+so untracked scratchpads never fail the gate) and checks the three
 deterministic foundations that sit under prose:
 
   1. codebase     — the AGENTS.md §3 banned patterns: a subprocess shell
@@ -17,8 +17,9 @@ deterministic foundations that sit under prose:
 Line-based regex over the source text, plus tokenize for the comment/code
 split: documented false-positive risk, no AST and no fixer. The config files
 in EXTRA_FILES (.env.example, .gitignore) get the same two comment rules,
-counted line by line because no tokenizer applies to them. Prose rules
-(layer 4: STE, docs doctrine) belong to other scripts.
+counted line by line because no tokenizer applies to them. The Go app is
+gated by `go vet ./...` and `go test ./...`, not by this line-based Python scan.
+Prose rules (layer 4: STE, docs doctrine) belong to other scripts.
 
 Exit 0 when all three foundations are green, else 1 with every finding printed
 as 'file:line: rule-id first 80 chars'. Keep it dumb and readable.
@@ -33,7 +34,7 @@ import tokenize
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-SCAN_DIRS = ("service", "scripts")
+SCAN_DIRS = ("scripts",)
 
 BANNED = (
     ("SHELL-TRUE", re.compile(r"\bshell\s*=\s*True")),
@@ -58,7 +59,7 @@ def read_text(root, rel):
 
 
 def list_sources(root):
-    """Return .py paths under service/ and scripts/, relative to root.
+    """Return .py paths under scripts/, relative to root.
 
     git ls-files keeps untracked files out of the gate. A tree that is not a
     repository (the tests build one) falls back to a walk of the same dirs.

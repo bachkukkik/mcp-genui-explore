@@ -1,6 +1,7 @@
 # 06 — Quality Controls: PRD vs codebase
 
 **Kind:** `prd ↔ code`
+**Status:** resolved
 **Opened:** 2026-10-14
 **PRD:** [docs/prd/06-quality-controls.md](../prd/06-quality-controls.md)
 **Grounding:** `kb/raw/articles/quality-controls-audit-dossier.md` (verified
@@ -34,5 +35,5 @@ does not exist; no lint entry point for shell/yaml.
 Implemented in the qc-audit branch: workflow hardening + `qc-gate` aggregate +
 zizmor job (AC-QC-001,002,003,004,009,010), governance files (005-008),
 `tests/unit/test_quality_controls.py` (001-008,012), GitHub ruleset via gh api
-post-merge (011, verified in `docs/06-quality-controls.md`). Gap closes when CI
-is green on the PR and the ruleset verifies.
+post-merge (011, verified in `docs/06-quality-controls.md`). Resolved: CI was
+green on the PR and the ruleset read-back matches.

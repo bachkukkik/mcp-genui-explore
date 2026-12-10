@@ -1,7 +1,7 @@
 """Unit tier — the doctrine's own tripwire. IDs: AC-CTX-0NN.
 
 Hermetic: one file read and the stdlib only — no subprocess, no service import, no
-transport. The subject of the test is a tracked document, not the example service.
+transport. The subject of the test is a tracked document, not the app.
 
 Three guards, in escalating order: AC-CTX-001 the flat-floor cap, AC-CTX-002 the
 host-pinned cap override, AC-CTX-003 the headroom floor that fails accretion LOUDLY

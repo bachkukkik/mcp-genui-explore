@@ -66,14 +66,14 @@ list.
 | AC-QC-009 | qc-gate `if: always()` + 5 needs + fail-on-non-success | simulated both paths |
 | AC-QC-010 | zizmor job, failing-exit mode | present |
 | AC-QC-012 | 80/20 codified split | every 001-010 control = script+test+CI |
-| full suite | `python3 -m pytest tests/unit -q` | 28 passed |
+| full suite | `python3 -m pytest tests/unit -q` | 28 passed at PR #15 (larger since) |
 | YAML | parse all three configs | ALL YAML OK |
 | AC-QC-011 | ruleset via gh api (post-merge) | enabled + read back post-merge (see below) |
 
 ## AC-QC-011 post-merge verification
 
 Ruleset `qc-main-gate` created on `main` after merge, via `gh api` POST
-`/repos/bachkukkik/template-agentic-ready-repo/rulesets` (bypass list empty):
+`/repos/{owner}/{repo}/rulesets` (bypass list empty):
 require pull request, require status check `Quality Control Gate` (strict
 up-to-date), block force pushes, block deletions. Verified by GET read-back and
 by exercising the gate: the follow-up docs commit went through a PR because
@@ -93,19 +93,25 @@ direct pushes to `main` are now rejected.
 
 ## What Fails / Limits
 
-- AC-QC-011 pending: ruleset enabled post-merge.
+- AC-QC-011 is settings state, not tree state: a fresh clone cannot verify the
+  ruleset, only the post-merge read-back recorded below.
 - `pipx install zizmor` in the zizmor job is itself unpinned (Scorecard
   Pinned-Dependencies debt; noted as PRD assumption).
-- `service/Dockerfile` base image digest-unpinned; `bats-core` clone unattested;
-  `tests/requirements.txt` not hash-pinned — logged as future Scorecard items.
+- Root `Dockerfile` base images (`node:26-alpine`, `golang:1.27-alpine`) are
+  tag-pinned, not digest-pinned; `tests/requirements.txt` is not hash-pinned —
+  logged as future Scorecard items.
 - Repo-level push protection requires paid Secret Protection — account-level
   (free) stays the prevention layer; the CI secret-scan job remains the
   auditable enforcement layer.
 
 ## Resolution
 
-AC-QC-001..010+012 close the `docs/gaps/06-quality-controls.md` divergence in
-code; AC-QC-011 closes it in settings post-merge.
+- AC-QC-001..010+012 close the `docs/gaps/06-quality-controls.md` divergence in
+  code; AC-QC-011 closes it in settings post-merge.
+- The accepted debts stay logged, not fixed: unpinned `pipx`/zizmor, unpinned
+  base-image digests, un-hashed requirements.
+- Push protection stays account-level; the `secret-scan` job is the auditable
+  enforcement layer.
 
 ## Verdict
 

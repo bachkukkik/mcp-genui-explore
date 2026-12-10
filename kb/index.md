@@ -44,6 +44,7 @@
 | Karpathy coding guidelines skill (the four principles, vendored copy) | raw/articles/karpathy-guidelines-skill.md | 2026-10-03 |
 | MCP GenUI hosting evidence — PocketHost, PocketBase, Fly, MCP Apps, A2UI | raw/articles/2026-12-10-mcp-genui-hosting-evidence.md | 2026-12-10 |
 | MCP identity evidence — claude.ai, Open WebUI, Slack, MCP authorization spec | raw/articles/2026-12-10-mcp-identity-evidence.md | 2026-12-10 |
+| PocketHost pricing — monthly, annual, lifetime, loyalty bonus instances | raw/articles/2026-12-10-pockethost-pricing.md | 2026-12-10 |
 
 ## Stats
 

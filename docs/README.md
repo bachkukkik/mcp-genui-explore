@@ -25,6 +25,7 @@
 | 09 | [Char-per-Line Audit](09-char-per-line-audit.md) | works | 2026-11-16 | `scripts/audit-chars.py`, `tests/unit/test_audit_chars.py`, `docs/**/*.md`, `README.md`, `AGENTS.md` | [09-char-per-line-audit](prd/09-char-per-line-audit.md) | — |
 | 10 | [File-Size Audit](10-file-size-audit.md) | works | 2026-11-16 | `scripts/audit-size.py`, `tests/unit/test_audit_size.py`, `git ls-files` scope | [10-file-size-audit](prd/10-file-size-audit.md) | — |
 | 11 | [GenUI Host Delivery](11-genui-host-delivery.md) | stale | 2026-12-10 | `app/main.go`, `app/slack.go`, `ui/src/main.ts`, `tests/e2e/genui_e2e.py`, Dokploy stack `genui` | [02-build-spec](prd/02-build-spec.md) | — |
+| 12 | [Identity Across Hosts](12-identity-hosts.md) | partial | 2026-12-10 | `app/{oauth,identity,identity_guard,identity_store,link_store,login,slack}.go`, `tests/e2e/{identity_e2e.py,rbac_checks.py}`, Dokploy stack `genui`, Fly app `mcp-genui-explorer` | [08-identity-rbac](prd/08-identity-rbac.md) | — |
 
 **Verdict vocabulary** — copy the net verdict from the doc's own *Verdict*
 section:

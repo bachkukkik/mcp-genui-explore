@@ -1,7 +1,8 @@
 # PRD 02 — Build Spec
 
-> Funnel stage 4 (intent). Grounded in the stage-2 source
-> `kb/raw/articles/2026-12-10-mcp-genui-hosting-evidence.md` and in PRD 01's
+> Funnel stage 4 (intent). Grounded in the stage-2 sources
+> `kb/raw/articles/2026-12-10-mcp-genui-hosting-evidence.md` and
+> `kb/raw/articles/2026-12-10-pockethost-pricing.md`, and in PRD 01's
 > principles (`docs/prd/01-build-philosophy.md`). No layer-2 `kb/` page exists
 > yet, so claims cite the raw file inline; anything it does not state is
 > `[ASSUMPTION]`-marked. Targets and figures are intent, not measurements —
@@ -25,7 +26,7 @@ This topic fixes *what* ships and *which numbers count as done*. PRD 01 fixes
 | T1 | Local | `docker compose up` builds the one image; app on `:8080`, data in a named volume | $0 |
 | T2 | Self-host | Dokploy runs the same image on an existing VPS | VPS only |
 | T3 | Fly.io | Same image; `shared-cpu-1x` 256 MB, auto-stop, 1 GB volume | ~$0.16/mo idle |
-| T4 | PocketHost data tier (phase 2) | Stock PocketBase tenant reached over its REST API; app stays on T2/T3 | plan price, unpriced here |
+| T4 | PocketHost data tier (phase 2) | Stock PocketBase tenant reached over its REST API; app stays on T2/T3 | per tenant, see Cost budget |
 
 T4 is a data tier only. PocketHost states that custom binaries are not
 supported, so the app binary never runs there.
@@ -74,17 +75,26 @@ rewrite: the adapter is chosen by configuration, not by build tag.
 
 ## Cost budget
 
-| Target | Configuration | Idle $/month | One active tenant |
+| Target | Idle $/month | One tenant | N tenants |
 |---|---|---|---|
-| Fly, auto-stop | 256 MB machine stopped, 1 GB volume, <= 50 MB rootfs | ~$0.16 | ~$2.34 while awake |
-| Fly, always-on | 256 MB started + 1 GB volume | $2.34 | $2.34 + $0.02/GB egress |
-| Self-host (Dokploy) | existing VPS, idle RSS <= 64 MB | $0 | $0 marginal |
-| PocketHost (T4) | stock PocketBase tenant | plan price, not captured | plan price |
+| Self-host (Dokploy) | $0 | $0 marginal | $0 marginal; one PocketBase process per tenant on the same box |
+| Fly, auto-stop | ~$0.16 (volume + rootfs) | ~$2.34 while awake | ~$2.34 per tenant while awake, one volume each |
+| Fly, always-on | $2.34 | $2.34 + $0.02/GB egress | $2.34 per tenant plus egress |
+| PocketHost (T4) | not applicable | $9.99/month or $59.99/year (~$5.00/month) | $9.99 per tenant per month; ~$1.67 effective with five bonus instances [ASSUMPTION] |
 
 The Fly figure is $2.19 (started machine) + $0.15 (1 GB volume) = $2.34/month,
 which fits the $5 Free plan for a personal org. Idle with auto-stop is the
 volume plus the rootfs charge at $0.15/GB/month, about one cent for a 50 MB
 image.
+
+PocketHost prices one instance at $9.99/month, $59.99/year or $149.99 lifetime.
+Each paid instance adds 10 GB of shared storage, and up to five loyalty bonus
+instances carry no storage and count only while a paid instance exists. One
+paid instance plus five bonus instances therefore serves six tenants at about
+$1.67 each per month. The bonus rule is a published term, not an eligibility
+guarantee, so the figure carries an assumption marker. Figures:
+`kb/raw/articles/2026-12-10-pockethost-pricing.md` (pockethost.io/pricing,
+read 2026-12-10).
 
 ## Success criteria
 
@@ -140,6 +150,12 @@ that carries it, and the file exists unless this line says otherwise.
   PocketHost tenant (phase 2).
   _Verify:_ `tests/integration/test_pockethost_data_mode.py` (AC-GEN-201).
 
+- **AC-GEN-202** — In remote data mode, every request resolves its tenant from
+  the authenticated identity, never from a request parameter, and a user of
+  tenant A can neither read nor write tenant B's records. Planned with
+  AC-GEN-201.
+  _Verify:_ `tests/integration/test_tenant_isolation.py` (AC-GEN-202), planned.
+
 - **AC-GEN-015** — claude.ai renders the app inline and, on request, in the
   side panel.
   _Verify:_ manual, recorded in a `docs/NN-*.md` doc.
@@ -174,6 +190,7 @@ that carries it, and the file exists unless this line says otherwise.
 | Container builds, `/health` and `/` answer, image <= 50 MB | `tests/e2e/genui.bats` | AC-GEN-101 |
 | Idle RSS <= 64 MB | `tests/e2e/genui.bats` | AC-GEN-102 |
 | Remote data mode against PocketHost (phase 2) | `tests/integration/test_pockethost_data_mode.py` | AC-GEN-201 |
+| Tenant resolved from identity; cross-tenant read and write denied | `tests/integration/test_tenant_isolation.py` | AC-GEN-202 |
 | claude.ai inline + side panel render | manual, `docs/NN-*.md` | AC-GEN-015 |
 | Open WebUI inline render + click round-trip | manual, `docs/NN-*.md` | AC-GEN-016 |
 | Slack `v0` signature verify + Block Kit reply | `app/slack_test.go` | AC-GEN-017 |
@@ -195,8 +212,11 @@ session or a Slack workspace, so their evidence is a recorded verdict doc.
   choice (pure-Go vs cgo) is the variable; PocketBase's driver decides it.
 - [ASSUMPTION] Slack cannot host MCP App iframes, so S4 is a Block Kit
   rewrite rather than an MCP App. Verify against Slack's platform docs.
-- [ASSUMPTION] PocketHost's own plan price is compatible with P1. It is not
-  captured in the raw source and the data tier is phase 2.
+- [ASSUMPTION] PocketHost's price fits P1 at the scales we plan. One tenant
+  costs $9.99/month against a Fly idle of about $0.16, and the ~$1.67 figure
+  assumes one paid instance plus five bonus instances. Bonus instances add no
+  storage and count only while a paid instance exists; the page states those
+  terms, not who qualifies.
 
 ## Confidence
 
@@ -211,6 +231,11 @@ targets, and Slack is unverified.
   (`source_url: https://pockethost.io/docs/custom-binaries`, ingested
   2026-12-10): PocketHost binary policy, PocketBase Go extension, Fly prices,
   Go MCP SDK, MCP Apps delivery, Open WebUI and claude.ai surfaces, A2UI v1.0.
+- Raw source — `kb/raw/articles/2026-12-10-pockethost-pricing.md`
+  (`source_url: https://pockethost.io/pricing`, ingested 2026-12-10): the
+  per-instance monthly, annual and lifetime prices, the 10 GB of shared storage
+  per paid instance, and the loyalty bonus instances behind the T4 and
+  multi-tenant cost rows.
 - Principle source — `docs/prd/01-build-philosophy.md` (P1–P7, rejected
   alternatives).
 - Layer-2 page — none yet; the `llm-wiki` pass over `./kb/` is pending.
@@ -220,7 +245,7 @@ targets, and Slack is unverified.
 AC-GEN-010 and the Go half of AC-GEN-011, AC-GEN-014 and AC-GEN-017 join the
 **unit** job (`tests/run.sh` runs `go test ./...` beside pytest); AC-GEN-012,
 AC-GEN-013, the wire halves of AC-GEN-014 and AC-GEN-017, AC-GEN-101 and
-AC-GEN-102 join the **e2e** job; AC-GEN-201 the **integration** job
-(`.github/workflows/ci.yml`). The three manual ACs are evidence, not gates:
+AC-GEN-102 join the **e2e** job; AC-GEN-201 and AC-GEN-202 the **integration**
+job (`.github/workflows/ci.yml`). The three manual ACs are evidence, not gates:
 they land as a `docs/NN-*.md` verdict and the row in `docs/README.md` before
 the surface is called working. No PR merges with a red check.

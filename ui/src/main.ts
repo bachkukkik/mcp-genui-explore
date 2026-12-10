@@ -15,6 +15,7 @@ import {App, PostMessageTransport} from '@modelcontextprotocol/ext-apps';
 const A2UI_MIME = 'application/a2ui+json';
 const SURFACE_ID = 'genui_card';
 const HANDSHAKE_TIMEOUT_MS = 3000;
+const TOKEN_STORAGE_KEY = 'genui_token';
 
 setMarkdownRenderer(renderMarkdown);
 
@@ -30,9 +31,29 @@ for (const component of basicCatalog.components.values()) {
 const root = document.querySelector<HTMLElement>('#surface-root')!;
 const statusEl = document.querySelector<HTMLElement>('#status')!;
 
+// A sandboxed host iframe (`sandbox="allow-scripts"`, srcdoc, opaque origin)
+// throws on every `localStorage` access, so storage is treated as optional:
+// a missing or forbidden store just means the token does not persist. These
+// must never throw at module load or the whole app dies before the handshake.
+function readStoredToken(): string | null {
+  try {
+    return localStorage.getItem(TOKEN_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredToken(value: string): void {
+  try {
+    localStorage.setItem(TOKEN_STORAGE_KEY, value);
+  } catch {
+    // No storage in this frame; the token still arrives via ?token=.
+  }
+}
+
 const params = new URLSearchParams(location.search);
-const token = params.get('token') ?? localStorage.getItem('genui_token') ?? '';
-if (token) localStorage.setItem('genui_token', token);
+const token = params.get('token') ?? readStoredToken() ?? '';
+if (token) writeStoredToken(token);
 
 const hosted = window.parent !== window;
 let app: App | undefined;
@@ -135,14 +156,15 @@ async function start() {
         HANDSHAKE_TIMEOUT_MS,
       );
       setStatus('connected to MCP host');
-      // A host that never delivers a tool result leaves the surface empty.
-      setTimeout(() => {
-        if (!surface) void loadFromHttp().catch(() => {});
-      }, HANDSHAKE_TIMEOUT_MS);
+      // Hosted frames are opaque-origin srcdoc documents: a relative URL has
+      // no base to resolve against, so `loadFromHttp` is standalone-only and
+      // the host owns data delivery once the handshake succeeds.
       return;
     } catch (err) {
-      console.warn('[genui] MCP handshake failed, falling back to HTTP:', err);
+      console.warn('[genui] MCP handshake failed:', err);
       app = undefined;
+      setStatus('MCP host handshake failed');
+      return;
     }
   }
   try {

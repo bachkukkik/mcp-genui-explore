@@ -24,7 +24,7 @@ echo "==> Tier 1/3: unit"
 python3 -m pytest tests/unit -v || fail=1
 
 echo
-echo "==> Tier 1b: Go (AC-GEN-011, AC-GEN-017 signing)"
+echo "==> Tier 1b: Go (AC-GEN-011, AC-GEN-014 markdown, AC-GEN-017 signing)"
 if ! command -v docker >/dev/null 2>&1; then
   echo "SKIPPED (docker not available — run 'go test ./...' inside app/)"
 else

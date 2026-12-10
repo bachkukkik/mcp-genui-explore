@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""E2E tier — the real container, real JSON-RPC. IDs: AC-GEN-012, 013, 017, 101, 102.
+"""E2E tier — the real container, real JSON-RPC.
+IDs: AC-GEN-012, 013, 014, 017, 101, 102.
 
 Stdlib only, no bats: the MCP surface is JSON-RPC over HTTP, which a shell
 assertion reads badly. The script builds the image, runs one container on
@@ -21,12 +22,15 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler, HTTPServer
+
+from pb_auth import mint_tokens
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 IMAGE = os.environ.get("GENUI_IMAGE", "mcp-genui-explorer:e2e")
@@ -36,6 +40,13 @@ TOKEN = "e2e-token"
 # Test-only signing secret: the container gets it by name, the test signs with
 # the same value. Never a real Slack secret — CI has no workspace anyway.
 SLACK_SECRET = "e2e-signing-secret"
+# A well-formed JWT that no key signed: the header and payload decode, the
+# signature does not verify.
+GARBAGE_JWT = (
+    "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9"
+    ".eyJpZCI6Imdvb2QiLCJjb2xsZWN0aW9uSWQiOiJ4In0"
+    ".AAAA-bad-signature"
+)
 A2UI_MIME = "application/a2ui+json"
 APP_MIME = "text/html;profile=mcp-app"
 APP_URI = "ui://genui/card"
@@ -219,6 +230,18 @@ def ac_gen_012_surface():
         f"mime={embedded['mimeType']}",
     )
 
+    # The text item is the Markdown degrade path (AC-GEN-014): a host that
+    # cannot render the app still shows the heading, the bound count and the
+    # action hint.
+    text = result["content"][0].get("text", "")
+    check(
+        "AC-GEN-014",
+        "### GenUI Explorer" in text
+        and "Count: " in text
+        and "_Action: Increase counter (use the genui_action tool)_" in text,
+        f"tools/call show_genui_card text -> {text!r}",
+    )
+
     # claude.ai forwards no resource item: it flattens it into text, so the
     # structured copy is the shape its app frame can still read.
     structured = result.get("structuredContent", {}).get("a2ui", [])
@@ -295,6 +318,54 @@ def ac_gen_013_auth():
         "AC-GEN-013",
         status == 200 and "createSurface" in body.decode(),
         f"GET /api/genui/card with the token -> {status}",
+    )
+
+    # The second credential: a PocketBase auth token for a `users` record.
+    user_token, superuser_token = mint_tokens(BASE, CONTAINER)
+    status, _, _ = http(
+        "/mcp", token=user_token,
+        payload={"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
+    )
+    check("AC-GEN-013", status == 200, f"/mcp with a `users` auth token -> {status}")
+
+    status, _, _ = http(
+        "/mcp", token=superuser_token,
+        payload={"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
+    )
+    check(
+        "AC-GEN-013",
+        status == 401,
+        f"/mcp with a `_superusers` auth token -> {status} (only `users` counts)",
+    )
+
+    status, _, _ = http(
+        "/mcp", token=GARBAGE_JWT,
+        payload={"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
+    )
+    check("AC-GEN-013", status == 401, f"/mcp with an unsigned JWT -> {status}")
+
+
+def ac_gen_017_ca_bundle():
+    """AC-GEN-017 (image half): the scratch image ships a CA bundle.
+
+    The Slack `response_url` POST is outbound HTTPS. Without a trust store every
+    call dies with `x509: certificate signed by unknown authority`, and no e2e
+    can notice: the Slack checks stop at our own endpoints because CI has no
+    workspace. So the bundle is read straight out of the built image.
+    """
+    with tempfile.TemporaryDirectory() as tmp:
+        bundle = os.path.join(tmp, "ca-certificates.crt")
+        subprocess.run(
+            ["docker", "cp", f"{CONTAINER}:/etc/ssl/certs/ca-certificates.crt", bundle],
+            check=True, capture_output=True,
+        )
+        with open(bundle, "rb") as handle:
+            certificates = handle.read().count(b"BEGIN CERTIFICATE")
+    check(
+        "AC-GEN-017",
+        certificates >= 50,
+        f"image /etc/ssl/certs/ca-certificates.crt -> {certificates} "
+        "certificates (>= 50)",
     )
 
 
@@ -453,6 +524,7 @@ def main():
         ac_gen_101_image()
         ac_gen_012_surface()
         ac_gen_013_auth()
+        ac_gen_017_ca_bundle()
         ac_gen_017_slack()
         if not args.skip_rss:
             ac_gen_102_idle()

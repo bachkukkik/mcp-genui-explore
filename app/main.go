@@ -35,6 +35,10 @@ const (
 	surfaceField    = "surface_id"
 	counterField    = "counter"
 
+	// usersCollection is PocketBase's built-in auth collection. Only a token
+	// for a record here is an app credential — never `_superusers`.
+	usersCollection = "users"
+
 	cardResourceURI = "a2ui://genui/card"
 	cardDataURI     = "a2ui://genui/card/data"
 )
@@ -110,7 +114,7 @@ func registerRoutes(se *core.ServeEvent) error {
 	if err != nil {
 		return err
 	}
-	auth, err := newGuard()
+	auth, err := newGuard(se.App)
 	if err != nil {
 		return err
 	}
@@ -215,11 +219,8 @@ func newMCPServer(store *store, page string) *mcp.Server {
 		if err != nil {
 			return nil, fmt.Errorf("read state: %w", err)
 		}
-		return a2uiResult(
-			fmt.Sprintf("GenUI card opened at count %d.", count),
-			cardResourceURI,
-			genui.Card(count),
-		)
+		card := genui.Card(count)
+		return a2uiResult(card, card, cardResourceURI)
 	})
 
 	server.AddTool(&mcp.Tool{
@@ -251,11 +252,10 @@ func newMCPServer(store *store, page string) *mcp.Server {
 		if err != nil {
 			return nil, fmt.Errorf("write state: %w", err)
 		}
-		return a2uiResult(
-			fmt.Sprintf("Count is now %d.", count),
-			cardDataURI,
-			genui.CountUpdate(count),
-		)
+		// The text item is the card at the new count; the resource stays the
+		// one-message patch the app applies.
+		patch := genui.CountUpdate(count)
+		return a2uiResult(genui.Card(count), patch, cardDataURI)
 	})
 
 	server.AddResource(&mcp.Resource{
@@ -276,18 +276,29 @@ func newMCPServer(store *store, page string) *mcp.Server {
 }
 
 // a2uiResult carries one A2UI payload in every shape a host may forward: a
-// text summary, the embedded resource (Open WebUI forwards it intact) and
-// structuredContent (claude.ai flattens resources into a text item, so this is
-// the only shape it keeps machine-readable). No OutputSchema: the untyped
-// handler means the SDK neither derives nor validates one.
-func a2uiResult(summary, uri string, messages []any) (*mcp.CallToolResult, error) {
+// Markdown rendering (any host reads it — the AC-GEN-014 degrade path), the
+// embedded resource (Open WebUI forwards it intact) and structuredContent
+// (claude.ai flattens resources into a text item, so this is the only shape it
+// keeps machine-readable). `display` is what the text renders — the card at
+// the current count — while `messages` is the payload the app applies. No
+// OutputSchema: the untyped handler means the SDK neither derives nor
+// validates one.
+func a2uiResult(display, messages []any, uri string) (*mcp.CallToolResult, error) {
 	payload, err := genui.Marshal(messages)
 	if err != nil {
 		return nil, err
 	}
+	rendered, err := genui.Marshal(display)
+	if err != nil {
+		return nil, err
+	}
+	text, err := genui.Markdown(rendered)
+	if err != nil {
+		return nil, fmt.Errorf("render markdown: %w", err)
+	}
 	return &mcp.CallToolResult{
 		Content: []mcp.Content{
-			&mcp.TextContent{Text: summary},
+			&mcp.TextContent{Text: text},
 			&mcp.EmbeddedResource{Resource: &mcp.ResourceContents{
 				URI:      uri,
 				MIMEType: genui.A2UIMIME,
@@ -383,45 +394,69 @@ func (s *store) apply(args map[string]any) (int, error) {
 	return count, nil
 }
 
-// guard is the AC-GEN-013 gate: a static bearer token compared in constant
-// time, accepted from the Authorization header or, absent that, the `?key=`
-// query parameter (claude.ai custom connectors send no headers; query secrets
-// can land in proxy logs — a dev/exploration trade-off). PocketBase user
-// tokens are the phase-2 replacement; a claude.ai custom connector needs
-// either this fallback or GENUI_DEV_NOAUTH=1 (known gap).
+// guard is the AC-GEN-013 gate. Two credentials open it: the static
+// MCP_BEARER_TOKEN, compared in constant time, and a PocketBase auth token for
+// a record in the built-in `users` collection, validated by PocketBase itself.
+// Either arrives as `Authorization: Bearer` or, absent that header, as `?key=`
+// (claude.ai custom connectors send no headers; a query secret can land in
+// proxy logs — a dev/exploration trade-off). An empty token never matches.
 type guard struct {
+	app   core.App
 	token string
+	// open is GENUI_DEV_NOAUTH=1 with no static token: a local run only.
+	open bool
 }
 
-func newGuard() (*guard, error) {
+func newGuard(app core.App) (*guard, error) {
 	token := strings.TrimSpace(os.Getenv("MCP_BEARER_TOKEN"))
-	if token == "" && os.Getenv("GENUI_DEV_NOAUTH") != "1" {
+	open := token == "" && os.Getenv("GENUI_DEV_NOAUTH") == "1"
+	if token == "" && !open {
 		return nil, errors.New(
 			"MCP_BEARER_TOKEN is not set: refusing to expose /mcp and /api/genui/* " +
 				"(set GENUI_DEV_NOAUTH=1 for a local no-auth run)",
 		)
 	}
-	return &guard{token: token}, nil
+	return &guard{app: app, token: token, open: open}, nil
 }
 
 func (g *guard) authorized(r *http.Request) bool {
-	if g.token == "" {
+	if g.open {
 		return true
 	}
+	presented := presentedToken(r)
+	if presented == "" {
+		return false
+	}
+	if g.token != "" && subtle.ConstantTimeCompare([]byte(presented), []byte(g.token)) == 1 {
+		return true
+	}
+	return g.userToken(presented)
+}
+
+// presentedToken reads the bearer value from the Authorization header or, when
+// no header is sent, from the `?key=` fallback. Empty when neither carries one.
+func presentedToken(r *http.Request) string {
 	const prefix = "Bearer "
 	header := r.Header.Get("Authorization")
 	if header == "" {
-		// No header: fall back to `?key=` for hosts that cannot set one.
-		key := r.URL.Query().Get("key")
-		if key == "" {
-			return false
-		}
-		return subtle.ConstantTimeCompare([]byte(key), []byte(g.token)) == 1
+		return strings.TrimSpace(r.URL.Query().Get("key"))
 	}
 	if !strings.HasPrefix(header, prefix) {
+		return ""
+	}
+	return strings.TrimSpace(strings.TrimPrefix(header, prefix))
+}
+
+// userToken validates a PocketBase auth token and accepts it only for a record
+// in the `users` collection. A token minted for any other auth collection —
+// `_superusers` above all — is not an app credential.
+func (g *guard) userToken(token string) bool {
+	record, err := g.app.FindAuthRecordByToken(token, core.TokenTypeAuth)
+	if err != nil || record == nil {
 		return false
 	}
-	return subtle.ConstantTimeCompare([]byte(header[len(prefix):]), []byte(g.token)) == 1
+	collection := record.Collection()
+	return collection != nil && collection.Name == usersCollection
 }
 
 func (g *guard) require(next http.Handler) http.Handler {

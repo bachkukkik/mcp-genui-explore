@@ -88,7 +88,7 @@ image.
 
 ## Success criteria
 
-AC-GEN-010..013, AC-GEN-017, AC-GEN-101 and AC-GEN-102 are written and green
+AC-GEN-010..014, AC-GEN-017, AC-GEN-101 and AC-GEN-102 are written and green
 in the vertical slice; the rest are still planned. Each AC names the test file
 that carries it, and the file exists unless this line says otherwise.
 
@@ -107,14 +107,24 @@ that carries it, and the file exists unless this line says otherwise.
   container — the claim is about the wire, so it is a wire test.
 
 - **AC-GEN-013** — A call with no PocketBase session, or a bad one, is rejected
-  before any A2UI is generated. The static bearer token may also arrive as the
-  `?key=` query parameter when no Authorization header is sent (claude.ai
-  custom connectors cannot set headers; an empty `key` never matches).
-  _Verify:_ `tests/e2e/genui_e2e.py` (AC-GEN-013).
+  before any A2UI is generated. Two credentials open the gate: the static
+  bearer token, and a PocketBase auth token for a record in the `users`
+  collection — never a `_superusers` token. Either may arrive as the `?key=`
+  query parameter when no Authorization header is sent (claude.ai custom
+  connectors cannot set headers; an empty `key` never matches).
+  _Verify:_ `tests/e2e/genui_e2e.py` (AC-GEN-013): a token minted in the
+  container for a `users` record opens `/mcp`; a `_superusers` token and an
+  unsigned JWT are refused.
 
-- **AC-GEN-014** — The A2UI fixture validates against A2UI v1.0 and the
-  Markdown/Mermaid degrade path renders when a surface rejects the app.
-  _Verify:_ `tests/unit/test_a2ui_fixture.py` (AC-GEN-014).
+- **AC-GEN-014** — The A2UI fixture pins the A2UI v1.0 payload, and the
+  Markdown degrade path renders the card when a surface rejects the app: the
+  heading, the text lines with their data-model bindings resolved, and each
+  button as an `_Action: ..._` hint naming its tool. That rendering is the
+  text item of every tool result, so a host that reads only text still shows
+  the state.
+  _Verify:_ `app/genui/genui_test.go` (AC-GEN-014, `go test ./genui`) pins
+  `tests/fixtures/markdown_counter_card.md`; `tests/e2e/genui_e2e.py`
+  (AC-GEN-014) asserts the same text on the wire.
 
 - **AC-GEN-101** — The container builds and serves `/health` and `/`, and the
   image is <= 50 MB.
@@ -138,13 +148,15 @@ that carries it, and the file exists unless this line says otherwise.
 - **AC-GEN-017** — Slack shows the Block Kit message and a button click
   round-trips through the interactivity endpoint. No bot token: both endpoints
   verify the `v0` request signature (5-minute window) and answer 503 when
-  `SLACK_SIGNING_SECRET` is unset.
+  `SLACK_SIGNING_SECRET` is unset. The image carries a CA bundle (>= 50
+  certificates), because the `response_url` POST is outbound HTTPS.
   _Verify:_ `app/slack_test.go` (AC-GEN-017) pins the HMAC vector and the
   reply; `tests/e2e/genui_e2e.py` (AC-GEN-017) signs a slash command and a
-  block action against the local container, asserts the stored count moved and
-  that a non-Slack `response_url` was never called; plus the manual screenshot
-  of the rendered message in a real workspace, recorded in a `docs/NN-*.md`
-  doc.
+  block action against the local container, asserts the stored count moved,
+  that a non-Slack `response_url` was never called, and that the image's
+  `/etc/ssl/certs/ca-certificates.crt` holds the trust store; plus the manual
+  screenshot of the rendered message in a real workspace, recorded in a
+  `docs/NN-*.md` doc.
 
 ## Test mapping
 
@@ -153,8 +165,9 @@ that carries it, and the file exists unless this line says otherwise.
 | `fly.toml` pins 256 MB `shared-cpu-1x` + auto-stop | `tests/unit/test_genui_config.py` | AC-GEN-010 |
 | A2UI fixture -> Block Kit fixture | `app/genui/genui_test.go` | AC-GEN-011 |
 | `/mcp` lists tool + `ui://` resource with the MCP App mime | `tests/e2e/genui_e2e.py` | AC-GEN-012 |
-| Unauthenticated calls rejected via PocketBase auth | `tests/e2e/genui_e2e.py` | AC-GEN-013 |
-| A2UI v1.0 validity + Markdown/Mermaid degrade path | `tests/unit/test_a2ui_fixture.py` | AC-GEN-014 |
+| No token, bad token, `users` token, `_superusers` token | `tests/e2e/genui_e2e.py` | AC-GEN-013 |
+| A2UI v1.0 validity + Markdown degrade path | `app/genui/genui_test.go` | AC-GEN-014 |
+| Markdown degrade text on the wire | `tests/e2e/genui_e2e.py` | AC-GEN-014 |
 | Container builds, `/health` and `/` answer, image <= 50 MB | `tests/e2e/genui.bats` | AC-GEN-101 |
 | Idle RSS <= 64 MB | `tests/e2e/genui.bats` | AC-GEN-102 |
 | Remote data mode against PocketHost (phase 2) | `tests/integration/test_pockethost_data_mode.py` | AC-GEN-201 |
@@ -162,6 +175,7 @@ that carries it, and the file exists unless this line says otherwise.
 | Open WebUI inline render + click round-trip | manual, `docs/NN-*.md` | AC-GEN-016 |
 | Slack `v0` signature verify + Block Kit reply | `app/slack_test.go` | AC-GEN-017 |
 | Slack signed command + button round-trip | `tests/e2e/genui_e2e.py` | AC-GEN-017 |
+| Image ships a CA bundle for the `response_url` POST | `tests/e2e/genui_e2e.py` | AC-GEN-017 |
 | Slack message rendered in a real workspace | manual screenshot, `docs/NN-*.md` | AC-GEN-017 |
 
 The hundreds digit encodes the tier — `0NN` unit, `1NN` e2e, `2NN` integration
@@ -200,10 +214,10 @@ targets, and Slack is unverified.
 
 ## CI/CD Gate
 
-AC-GEN-010 and the Go half of AC-GEN-011 and AC-GEN-017 join the **unit** job
-(`tests/run.sh` runs `go test ./...` beside pytest), AC-GEN-012, AC-GEN-013,
-AC-GEN-017's wire half, AC-GEN-101 and AC-GEN-102 the **e2e** job, AC-GEN-201
-the **integration** job (`.github/workflows/ci.yml`). The three manual ACs are
-evidence, not gates: they land as a `docs/NN-*.md` verdict and the row in
-`docs/README.md` before the surface is called working. No PR merges with a red
-check.
+AC-GEN-010 and the Go half of AC-GEN-011, AC-GEN-014 and AC-GEN-017 join the
+**unit** job (`tests/run.sh` runs `go test ./...` beside pytest); AC-GEN-012,
+AC-GEN-013, the wire halves of AC-GEN-014 and AC-GEN-017, AC-GEN-101 and
+AC-GEN-102 join the **e2e** job; AC-GEN-201 the **integration** job
+(`.github/workflows/ci.yml`). The three manual ACs are evidence, not gates:
+they land as a `docs/NN-*.md` verdict and the row in `docs/README.md` before
+the surface is called working. No PR merges with a red check.

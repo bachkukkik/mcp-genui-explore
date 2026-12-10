@@ -43,6 +43,7 @@
 | Karpathy — output-medium escalation (ASD-STE100 → diagram → HTML → explainer video) | raw/articles/karpathy-output-medium-escalation.md | 2026-10-03 |
 | Karpathy coding guidelines skill (the four principles, vendored copy) | raw/articles/karpathy-guidelines-skill.md | 2026-10-03 |
 | MCP GenUI hosting evidence — PocketHost, PocketBase, Fly, MCP Apps, A2UI | raw/articles/2026-12-10-mcp-genui-hosting-evidence.md | 2026-12-10 |
+| MCP identity evidence — claude.ai, Open WebUI, Slack, MCP authorization spec | raw/articles/2026-12-10-mcp-identity-evidence.md | 2026-12-10 |
 
 ## Stats
 

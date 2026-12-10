@@ -1,6 +1,6 @@
 # mcp-genui-explorer — Product Requirements Document
 
-> Version: 0.2.1
+> Version: 0.3.0
 > Date: 2026-12-10
 > Status: **Draft** — exploration charter, not a shipping contract
 > Knowledge Base: `kb/`
@@ -35,8 +35,9 @@ Three sources feed this PRD set. When they conflict, this doctrine resolves:
 |---|-------|----------|--------|
 | 01 | Build Philosophy | [docs/prd/01-build-philosophy.md](docs/prd/01-build-philosophy.md) | Draft |
 | 02 | Build Spec | [docs/prd/02-build-spec.md](docs/prd/02-build-spec.md) | Draft |
+| 08 | Identity & RBAC | [docs/prd/08-identity-rbac.md](docs/prd/08-identity-rbac.md) | Draft |
 | 03 | Output-Medium Doctrine | [docs/prd/03-output-medium-doctrine.md](docs/prd/03-output-medium-doctrine.md) | Accepted |
-| 04 | [gen-env script](docs/prd/04-gen-env-script.md) | Accepted |
+| 04 | Gen-Env Script | [docs/prd/04-gen-env-script.md](docs/prd/04-gen-env-script.md) | Accepted |
 | 05 | STE Audit | [docs/prd/05-ste-audit.md](docs/prd/05-ste-audit.md) | Accepted |
 | 06 | Quality Controls | [docs/prd/06-quality-controls.md](docs/prd/06-quality-controls.md) | Accepted |
 | 07 | PR-Agent (optional) | [docs/prd/07-pr-agent-optional.md](docs/prd/07-pr-agent-optional.md) | Accepted |
@@ -75,3 +76,4 @@ encodes the tier, per the table above.
 | 0.1.0 | 2026-01-01 | Template created. |
 | 0.2.0 | 2026-09-02 | Test tiers made executable; ID ranges encode the tier. |
 | 0.2.1 | 2026-12-10 | Project identity set to mcp-genui-explorer; PRD 01 (build philosophy) and PRD 02 (build spec) replace the example topic. |
+| 0.3.0 | 2026-12-10 | PRD 08 (identity & RBAC): per-surface identity, the built-in OAuth 2.1 authorization server for MCP hosts, one `authorize()` gate, Slack account binding, and removal of the `?key=` token fallback. |

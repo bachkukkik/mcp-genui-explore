@@ -20,6 +20,12 @@ services:
       GENUI_BOOTSTRAP_ADMIN_PASSWORD: ${GENUI_BOOTSTRAP_ADMIN_PASSWORD:-}
       # Dev-only opt-in: run /mcp without a bearer token (for connector tests).
       GENUI_DEV_NOAUTH: ${GENUI_DEV_NOAUTH:-}
+      # Remote data mode (PRD 02): a JSON map of tenant slug -> url plus the
+      # names of the env vars holding that tenant's superuser credentials.
+      # Unset means embedded; the tenant of a user comes from its users record.
+      GENUI_TENANTS: ${GENUI_TENANTS:-}
+      # Optional tenant for the static service principal; empty denies it.
+      GENUI_SERVICE_TENANT: ${GENUI_SERVICE_TENANT:-}
       # S4 Slack request signing. Unset means /slack/* answers 503; there is
       # no bot token to configure, so this is the whole Slack surface.
       SLACK_SIGNING_SECRET: ${SLACK_SIGNING_SECRET:-}

@@ -51,11 +51,14 @@ func roleValues() []string {
 	return []string{string(roleViewer), string(roleOperator), string(roleAdmin)}
 }
 
-// user is one row of the only identity store (PocketBase `users`).
+// user is one row of the only identity store (PocketBase `users`). Tenant is
+// the remote-data assignment: empty means no tenant, which remote mode
+// denies. It is identity data, so only a superuser or this server writes it.
 type user struct {
-	ID    string
-	Email string
-	Roles []Role
+	ID     string
+	Email  string
+	Roles  []Role
+	Tenant string
 }
 
 // has reports whether the user holds required or a stronger role. Nil users,

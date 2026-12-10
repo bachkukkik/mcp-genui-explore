@@ -45,19 +45,23 @@ type roleBox struct {
 	Checked bool
 }
 
-// adminRow is one user in the console, with its own roles form.
+// adminRow is one user in the console, with its own roles form and — in
+// remote data mode — its own tenant select.
 type adminRow struct {
-	ID    string
-	Email string
-	Roles string
-	Boxes []roleBox
-	Self  bool
+	ID     string
+	Email  string
+	Roles  string
+	Boxes  []roleBox
+	Self   bool
+	Tenant string
 }
 
 type adminData struct {
 	CSRF      string
 	Users     []adminRow
 	RoleNames []string
+	// Tenants is empty in embedded mode, which is what hides the column.
+	Tenants []string
 }
 
 const pageStyle = `<style>
@@ -125,14 +129,25 @@ var (
 <title>Users — GenUI Explorer</title>` + pageStyle + `</head><body>
 <h1>Users</h1>
 <table>
-{{range .Users}}<tr>
-<td>{{.Email}}{{if .Self}} (you){{end}}<br><small>{{.Roles}}</small></td>
-<td><form method="post" action="/admin/users/{{.ID}}/roles">
+{{range .Users}}{{$row := .}}<tr>
+<td>{{$row.Email}}{{if $row.Self}} (you){{end}}<br><small>{{$row.Roles}}</small>
+{{if $.Tenants}}<br><small>tenant: {{$row.Tenant}}</small>{{end}}</td>
+<td><form method="post" action="/admin/users/{{$row.ID}}/roles">
 <input type="hidden" name="csrf" value="{{$.CSRF}}">
-{{range .Boxes}}<label class="box"><input type="checkbox" name="roles"
+{{range $row.Boxes}}<label class="box"><input type="checkbox" name="roles"
  value="{{.Role}}"{{if .Checked}} checked{{end}}> {{.Role}}</label>{{end}}
 <button type="submit">Save roles</button>
 </form></td>
+{{if $.Tenants}}<td><form method="post"
+ action="/admin/users/{{$row.ID}}/tenant">
+<input type="hidden" name="csrf" value="{{$.CSRF}}">
+<select name="tenant">
+<option value="">none</option>
+{{range $.Tenants}}<option value="{{.}}"
+{{if eq . $row.Tenant}} selected{{end}}>{{.}}</option>{{end}}
+</select>
+<button type="submit">Save tenant</button>
+</form></td>{{end}}
 </tr>
 {{end}}</table>
 <h2>Create user</h2>

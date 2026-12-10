@@ -22,7 +22,7 @@ beside the host results.
 
 | Item | Value |
 |---|---|
-| Commit | `fd14e71` on `main`; denial UX re-verified on `99f28c0` |
+| Commit | `fd14e71` on `main`; denial UX re-verified on `99f28c0`; role admin and the Open WebUI viewer path on `b7b8bd6` |
 | Dokploy | stack `genui`, `https://mcp-genui-kmchze-bbfda1.bachkukkik.com` |
 | Fly | `https://mcp-genui-explorer.fly.dev`, `shared-cpu-1x` 256 MB, auto-stop, 1 GB volume, region `sin` |
 | Identity store | PocketBase `users`, roles `viewer` / `operator` / `admin` |
@@ -50,6 +50,8 @@ signup accepted `roles: ["admin"]`, and a signed-in user could PATCH `roles` on
 their own record, so any visitor could self-promote. The fix sets the `users`
 `createRule` to nil, forbids `roles` in `updateRule`, and enforces both in
 request hooks; `tests/e2e/rbac_checks.py` (AC-GEN-137) pins the regression.
+The same two layers now cover `tenant` (`b7b8bd6`), because that field decides
+which tenant's data a request reaches (PRD 02 AC-GEN-202).
 
 The static `MCP_BEARER_TOKEN` had travelled in a `?key=` URL during the earlier
 host run, so it was rotated on Dokploy, Fly and Open WebUI, and the old
@@ -86,6 +88,14 @@ confirmation dialog, and Confirm moves the count 6 -> 7. Each Open WebUI user
 authorizes their own account, because the grant is stored per account, and an
 OAuth 2.1 tool cannot be a default tool.
 
+The viewer path was then run on the same instance: the admin's grant was
+removed with Open WebUI's "Disconnect OAuth", the tool re-authorized as
+`viewer@genui.test` (consent "Open WebUI asks to use the GenUI card. Signed in
+as viewer@genui.test"), and a chat card rendered at Count 7. Clicking "Increase
+counter", after Open WebUI's confirmation, left Count 7 and showed
+`not authorized: counter.act needs role operator` in red. The grant was then
+switched back to the admin account.
+
 ### Slack (AC-GEN-042)
 
 `/genui` from an unlinked Slack user returns an ephemeral "Only visible to
@@ -109,7 +119,8 @@ The Fly image is `scratch`, so it has no shell, and `fly ssh` failed to
 authenticate from this environment. `flyctl machine exec <id> "/genui superuser
 upsert EMAIL PASS --dir=/pb_data"` works to create a superuser. PocketBase
 truncates the `pbinstall` URL in its logs, so that URL is unusable. Dokploy
-offers no exec path at all.
+offers no exec path at all, which is why role administration is in-app
+(PRD 11).
 
 ## Verification
 
@@ -149,6 +160,8 @@ Manual host checks:
 - Slack: run `/genui` while unlinked, open the link, confirm the binding, then
   run `/genui` and click.
 - Web: open `/login`, sign in, and load `/`.
+- Admin: sign in at `/admin`, create a user with a role; in remote data mode
+  also set that user's tenant from the select (PRD 11, PRD 02).
 
 ## What Works
 
@@ -168,6 +181,14 @@ Manual host checks:
   declares it and writes the `isError` text through `textContent`.
 - Open WebUI completes the OAuth 2.1 sign-in, renders the card inline, and
   applies a confirmed click 6 -> 7.
+- Open WebUI's viewer path is verified (AC-GEN-041, second user): re-authorized
+  as `viewer@genui.test` after "Disconnect OAuth", the card rendered at Count 7,
+  and a confirmed click left it at 7 with
+  `not authorized: counter.act needs role operator` in red.
+- In-app role administration needs no shell (PRD 11, `b7b8bd6`): on Dokploy the
+  bootstrap admin signed in at `/admin` and created `viewer@genui.test` with the
+  viewer role through the form. The console, `/api/admin/users`, the admin-only
+  `set_user_roles` MCP tool and the self-demotion guard are one write path.
 - Slack sends an unlinked user a single-use link, binds the identity on
   confirmation, answers 410 on replay, and updates the message in place 5 -> 6.
 - The web login is the sign-in step for every OAuth consent screen and serves
@@ -180,45 +201,36 @@ Manual host checks:
 - **Role self-escalation in the first identity build (historical)** — default
   `users` rules allowed public signup with `roles: ["admin"]` and a self-PATCH
   of `roles`.
-- **No in-app role administration** — the app has no admin UI or API to assign
-  `viewer` / `operator` / `admin`; a superuser must do it over REST or at
-  bootstrap.
-- **Dokploy has no exec path** — no shell or `machine exec` equivalent, so a
-  superuser and roles exist only through bootstrap env or an external PocketBase
-  client.
 - **Fly shell access is unavailable** — the `scratch` image has no shell and
   `fly ssh` failed to authenticate from this environment; only `machine exec`
   reaches the binary.
 - **Open WebUI per-user authorization** — the grant is stored per account and
   an OAuth 2.1 tool cannot be a default tool, so every user repeats the flow.
-- **Open WebUI viewer path untested** — only the admin user completed the
-  Open WebUI flow, so AC-GEN-041's second user has no record here.
-- **Remote data mode is not built** — AC-GEN-201 and the PocketHost tenant do
-  not exist, so roles and data stay per deployment and no tenant boundary is
-  enforced.
+- **Remote data mode is verified locally only** — AC-GEN-201 and AC-GEN-202 are
+  green against two stock PocketBase tenants this build started, but no real
+  PocketHost instance has run the client, so that tier's cold start, request
+  limits and pricing behaviour are unmeasured.
 
 ## Resolution
 
 - The `users` collection gets `createRule` nil and an `updateRule` that forbids
   `roles`, plus request hooks; AC-GEN-137 keeps it closed, and the exposed
   `?key=` token was rotated on all three services.
-- Role assignment stays a superuser action for now; an in-app admin API is the
-  next build step and belongs in PRD 08.
-- Dokploy keeps bootstrap env, or a superuser created outside the stack, as its
-  role path until that admin API exists; the runbook records the REST call for a
-  superuser session.
 - Fly uses `flyctl machine exec <id> "/genui superuser upsert ..."` for
   one-off admin work, because the image stays `scratch` for size.
 - Each Open WebUI user authorizes once; the PRD records that the tool cannot be
   a default, so no configuration workaround is attempted.
-- A second Open WebUI account repeats the authorize flow and renders the card;
-  until that run is recorded, AC-GEN-041 keeps its partial result.
-- Remote data mode waits for AC-GEN-201 and AC-GEN-202 (PRD 02); the tenant
-  boundary lands with that path, not before.
+- Remote data mode is implemented (PRD 02): `GENUI_TENANTS` names each tenant,
+  the tenant comes only from the authenticated user's `users.tenant` record,
+  and AC-GEN-201/202 verify two stock PocketBase tenants locally. Running it
+  against a real PocketHost instance is the remaining step.
 
 ## Verdict
 
 **Partial.** All four surfaces authenticate their own user and enforce the role
-gate on the wire, but role administration is out-of-band on both hosts, remote
-data tenancy is open, and AC-GEN-041 covers one user rather than the two the AC
-asks for.
+gate on the wire, and in-app role administration now covers both hosts with no
+shell, so AC-GEN-041 has its second user. Two items stay open: remote data
+tenancy is implemented and verified locally against stock PocketBase tenants
+but not yet against a real PocketHost instance, and Open WebUI's per-user
+authorization is a host property — each account authorizes once and an OAuth
+2.1 tool cannot be a default tool.

@@ -24,8 +24,9 @@ const (
 
 // newMCPServer exposes the model-visible entry tools, the app-visible
 // callback tool and the ui:// resource. Every handler authorizes the captured
-// principal; a nil principal fails closed.
-func newMCPServer(counter *store, page string, p *principal, ids *identityStore) *mcp.Server {
+// principal; a nil principal fails closed. The data store is resolved from
+// that same principal, so a tool argument can never select a tenant.
+func newMCPServer(data *dataPlane, page string, p *principal, ids *identityStore) *mcp.Server {
 	server := mcp.NewServer(&mcp.Implementation{
 		Name:    "mcp-genui-explorer",
 		Title:   "GenUI Explorer",
@@ -44,7 +45,11 @@ func newMCPServer(counter *store, page string, p *principal, ids *identityStore)
 		if allow, required := ids.authorize(p.account(), appCounter, actionView); !allow {
 			return denied(appCounter, actionView, required), nil
 		}
-		count, err := counter.count()
+		counter, err := data.storeFor(p)
+		if err != nil {
+			return toolError(err.Error()), nil
+		}
+		count, err := counter.Count(ctx)
 		if err != nil {
 			return nil, fmt.Errorf("read state: %w", err)
 		}
@@ -80,7 +85,11 @@ func newMCPServer(counter *store, page string, p *principal, ids *identityStore)
 				return nil, fmt.Errorf("invalid arguments: %w", err)
 			}
 		}
-		count, err := counter.apply(args)
+		counter, err := data.storeFor(p)
+		if err != nil {
+			return toolError(err.Error()), nil
+		}
+		count, err := counter.Apply(ctx, args)
 		if err != nil {
 			return nil, fmt.Errorf("write state: %w", err)
 		}

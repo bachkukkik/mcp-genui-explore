@@ -39,13 +39,16 @@ var (
 type adminServer struct {
 	store *identityStore
 	auth  *authenticator
+	data  *dataPlane
 }
 
-func newAdminServer(store *identityStore, auth *authenticator) *adminServer {
-	return &adminServer{store: store, auth: auth}
+func newAdminServer(store *identityStore, auth *authenticator,
+	data *dataPlane) *adminServer {
+
+	return &adminServer{store: store, auth: auth, data: data}
 }
 
-// register attaches all six routes. The page, the forms and the JSON API
+// register attaches all eight routes. The page, the forms and the JSON API
 // never share a method plus shape, so the mux patterns stay distinct.
 func (a *adminServer) register(se *core.ServeEvent) {
 	se.Router.GET("/admin", serve(a.page))
@@ -54,6 +57,8 @@ func (a *adminServer) register(se *core.ServeEvent) {
 	se.Router.GET("/api/admin/users", serve(a.listAPI))
 	se.Router.POST("/api/admin/users", serve(a.createAPI))
 	se.Router.PUT("/api/admin/users/{id}/roles", serve(a.rolesAPI))
+	se.Router.POST("/admin/users/{id}/tenant", serve(a.tenantForm))
+	se.Router.PUT("/api/admin/users/{id}/tenant", serve(a.tenantAPI))
 }
 
 // adminOnly reports whether a principal may administer users: a real user
@@ -137,6 +142,30 @@ func (s *identityStore) setRoles(id string, roles []Role) (*user, error) {
 	return userFromRecord(record), nil
 }
 
+// tenantChoice validates an assignment: empty clears it, anything else must
+// be a configured slug. A typo never becomes a tenant that resolves to
+// nothing.
+func (a *adminServer) tenantChoice(raw string) (string, error) {
+	slug := strings.TrimSpace(raw)
+	if !a.data.acceptsTenant(slug) {
+		return "", fmt.Errorf("%q is not a configured tenant", slug)
+	}
+	return slug, nil
+}
+
+// setTenant replaces one user's tenant assignment; empty clears it.
+func (s *identityStore) setTenant(id, tenant string) (*user, error) {
+	record, err := s.app.FindRecordById(usersCollection, id)
+	if err != nil {
+		return nil, errNotFound
+	}
+	record.Set(tenantField, tenant)
+	if err := s.app.Save(record); err != nil {
+		return nil, err
+	}
+	return userFromRecord(record), nil
+}
+
 // createManagedUser creates a verified user with roles. It refuses a short
 // password and an email that already exists, and writes through the same
 // createUser the bootstrap seed uses.
@@ -169,17 +198,19 @@ func (a *adminServer) view(w http.ResponseWriter, r *http.Request,
 			})
 		}
 		rows = append(rows, adminRow{
-			ID:    u.ID,
-			Email: u.Email,
-			Roles: strings.Join(roleStrings(u.Roles), ", "),
-			Boxes: boxes,
-			Self:  u.ID == actor.ID,
+			ID:     u.ID,
+			Email:  u.Email,
+			Roles:  strings.Join(roleStrings(u.Roles), ", "),
+			Boxes:  boxes,
+			Self:   u.ID == actor.ID,
+			Tenant: u.Tenant,
 		})
 	}
 	return adminData{
 		CSRF:      ensureCSRF(w, r),
 		Users:     rows,
 		RoleNames: roleValues(),
+		Tenants:   a.data.tenantSlugs(),
 	}
 }
 
@@ -286,16 +317,38 @@ func (a *adminServer) rolesForm(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/admin", http.StatusSeeOther)
 }
 
+// tenantForm saves one row's tenant select. The value must be a configured
+// slug or empty; the store write is this server's own app.Save, which is how
+// a non-superuser REST write is refused while the console still works.
+func (a *adminServer) tenantForm(w http.ResponseWriter, r *http.Request) {
+	if _, ok := a.formActor(w, r); !ok {
+		return
+	}
+	slug, err := a.tenantChoice(r.PostForm.Get("tenant"))
+	if err != nil {
+		renderMessage(w, http.StatusBadRequest, "Invalid tenant", err.Error())
+		return
+	}
+	if _, err := a.store.setTenant(r.PathValue("id"), slug); err != nil {
+		renderMessage(w, http.StatusNotFound, "No such user",
+			"That user does not exist.")
+		return
+	}
+	http.Redirect(w, r, "/admin", http.StatusSeeOther)
+}
+
 // --- the JSON API -------------------------------------------------------
 
 type adminUserJSON struct {
-	ID    string   `json:"id"`
-	Email string   `json:"email"`
-	Roles []string `json:"roles"`
+	ID     string   `json:"id"`
+	Email  string   `json:"email"`
+	Roles  []string `json:"roles"`
+	Tenant string   `json:"tenant"`
 }
 
 func adminJSON(u *user) adminUserJSON {
-	return adminUserJSON{ID: u.ID, Email: u.Email, Roles: roleStrings(u.Roles)}
+	return adminUserJSON{ID: u.ID, Email: u.Email, Roles: roleStrings(u.Roles),
+		Tenant: u.Tenant}
 }
 
 // resolve applies the API's identity rules: identity from cookie, OAuth
@@ -366,6 +419,32 @@ func (a *adminServer) createAPI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusCreated, adminJSON(created))
+}
+
+// tenantAPI replaces one user's tenant assignment (AC-GEN-202): the only
+// way an admin sets which tenant's data a person reaches.
+func (a *adminServer) tenantAPI(w http.ResponseWriter, r *http.Request) {
+	if _, ok := a.resolve(w, r); !ok {
+		return
+	}
+	var body struct {
+		Tenant string `json:"tenant"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeJSONError(w, http.StatusBadRequest, "invalid json body")
+		return
+	}
+	slug, err := a.tenantChoice(body.Tenant)
+	if err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	updated, err := a.store.setTenant(r.PathValue("id"), slug)
+	if err != nil {
+		writeJSONError(w, http.StatusNotFound, "no such user")
+		return
+	}
+	writeJSON(w, http.StatusOK, adminJSON(updated))
 }
 
 // rolesAPI replaces one user's roles.

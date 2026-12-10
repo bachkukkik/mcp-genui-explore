@@ -48,6 +48,9 @@ func newIdentityStore(app core.App) (*identityStore, error) {
 	if err := ensureRolesField(app); err != nil {
 		return nil, err
 	}
+	if err := ensureTenantField(app); err != nil {
+		return nil, err
+	}
 	if err := ensureUsersRules(app); err != nil {
 		return nil, fmt.Errorf("users rules: %w", err)
 	}
@@ -139,6 +142,20 @@ func ensureRolesField(app core.App) error {
 		Values:    roleValues(),
 		MaxSelect: len(roleValues()),
 	})
+	return app.Save(users)
+}
+
+// ensureTenantField adds `tenant` to the users collection, idempotently. It
+// mirrors roles: a text field, no API rule that lets a caller write it.
+func ensureTenantField(app core.App) error {
+	users, err := app.FindCollectionByNameOrId(usersCollection)
+	if err != nil {
+		return fmt.Errorf("users collection: %w", err)
+	}
+	if users.Fields.GetByName(tenantField) != nil {
+		return nil
+	}
+	users.Fields.Add(&core.TextField{Name: tenantField})
 	return app.Save(users)
 }
 
@@ -239,7 +256,8 @@ func userFromRecord(record *core.Record) *user {
 			roles = append(roles, Role(raw))
 		}
 	}
-	return &user{ID: record.Id, Email: record.Email(), Roles: roles}
+	return &user{ID: record.Id, Email: record.Email(), Roles: roles,
+		Tenant: record.GetString(tenantField)}
 }
 
 func (s *identityStore) userByID(id string) (*user, error) {

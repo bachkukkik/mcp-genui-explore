@@ -73,6 +73,39 @@ One small interface, two implementations:
 Keeping this behind one interface is what lets PRD 01 P6 hold without a
 rewrite: the adapter is chosen by configuration, not by build tag.
 
+Tenants are configured in one env var, `GENUI_TENANTS` — a JSON object mapping
+a slug to the tenant's URL and the **names** of the env vars holding its
+superuser credentials:
+
+```json
+{"acme": {"url": "https://acme.example",
+          "email_env": "ACME_PB_EMAIL",
+          "password_env": "ACME_PB_PASSWORD"}}
+```
+
+Unset or empty runs embedded mode exactly as before, so every existing
+deployment is untouched. A bad entry — a malformed map, an unknown key (an
+inline credential), a slug that is not `[a-z0-9][a-z0-9_-]{0,31}`, a URL that
+is not http(s), a missing env name, or an env var that is unset — refuses the
+boot rather than starting a tenant the app cannot reach. In remote mode the
+client authenticates to the tenant as a superuser, caches the token,
+re-authenticates on 401/403, and creates the `genui_state` base collection on
+first use, so a stock tenant needs no provisioning step.
+
+Tenant membership is identity data in the control plane, not tenant data: a
+`tenant` text field on `users`, writable only by a superuser or this server,
+exactly like `roles`. The admin console (`/admin`) and the JSON API
+(`PUT /api/admin/users/{id}/tenant`) are the write surfaces; the select appears
+only where tenants are configured, and only a configured slug or empty is
+accepted. `set_user_roles` stays roles-only. **Every data access resolves its
+tenant from the authenticated
+principal's user record** — Slack through its linked user, MCP and the web API
+through the bearer or session identity — and request parameters, headers and
+tool arguments never select one. In remote mode a user with no assignment is
+denied with `no tenant assigned`; the static service principal gets a tenant
+only from the optional `GENUI_SERVICE_TENANT`, and is denied otherwise. One
+function maps principal to store, and every surface calls it.
+
 ## Cost budget
 
 | Target | Idle $/month | One tenant | N tenants |
@@ -98,9 +131,10 @@ read 2026-12-10).
 
 ## Success criteria
 
-AC-GEN-010..014, AC-GEN-017, AC-GEN-101 and AC-GEN-102 are written and green
-in the vertical slice; the rest are still planned. Each AC names the test file
-that carries it, and the file exists unless this line says otherwise.
+AC-GEN-010..014, AC-GEN-017, AC-GEN-101, AC-GEN-102, AC-GEN-201 and
+AC-GEN-202 are written and green; the rest are still planned. Each AC names the
+test file that carries it, and the file exists unless this line says
+otherwise.
 
 - **AC-GEN-010** — `fly.toml` pins `shared-cpu-1x` with 256 MB of memory and
   sets auto-stop with no always-on machine.
@@ -146,15 +180,23 @@ that carries it, and the file exists unless this line says otherwise.
 - **AC-GEN-102** — Idle RSS stays <= 64 MB after 60 s with no requests.
   _Verify:_ `tests/e2e/genui.bats` (AC-GEN-102).
 
-- **AC-GEN-201** — Remote data mode reads and writes a record through a
-  PocketHost tenant (phase 2).
-  _Verify:_ `tests/integration/test_pockethost_data_mode.py` (AC-GEN-201).
+- **AC-GEN-201** — With `GENUI_TENANTS` set, app data is read from and written
+  to a stock PocketBase tenant over its REST API: the app authenticates as the
+  tenant's superuser, creates `genui_state` on first use, and two MCP
+  increments leave the tenant's own row at 2. With the variable unset the app
+  is embedded, unchanged.
+  _Verify:_ `tests/integration/test_pockethost_data_mode.py` (AC-GEN-201) —
+  builds the binary, starts a stock PocketBase tenant, reads the count back
+  with the tenant's own superuser token.
 
 - **AC-GEN-202** — In remote data mode, every request resolves its tenant from
-  the authenticated identity, never from a request parameter, and a user of
-  tenant A can neither read nor write tenant B's records. Planned with
-  AC-GEN-201.
-  _Verify:_ `tests/integration/test_tenant_isolation.py` (AC-GEN-202), planned.
+  the authenticated identity, never from a request parameter, header or tool
+  argument: a user of tenant A can neither read nor write tenant B's records,
+  a `tenant` key in the tool arguments is inert, a user with no assignment is
+  denied with `no tenant assigned`, and a non-superuser cannot write its own
+  `tenant` field over the PocketBase REST API.
+  _Verify:_ `tests/integration/test_tenant_isolation.py` (AC-GEN-202) — two
+  tenants, two users, every assertion read back from the tenants directly.
 
 - **AC-GEN-015** — claude.ai renders the app inline and, on request, in the
   side panel.
@@ -189,7 +231,7 @@ that carries it, and the file exists unless this line says otherwise.
 | Markdown degrade text on the wire | `tests/e2e/genui_e2e.py` | AC-GEN-014 |
 | Container builds, `/health` and `/` answer, image <= 50 MB | `tests/e2e/genui.bats` | AC-GEN-101 |
 | Idle RSS <= 64 MB | `tests/e2e/genui.bats` | AC-GEN-102 |
-| Remote data mode against PocketHost (phase 2) | `tests/integration/test_pockethost_data_mode.py` | AC-GEN-201 |
+| Remote data mode against a stock PocketBase tenant | `tests/integration/test_pockethost_data_mode.py` | AC-GEN-201 |
 | Tenant resolved from identity; cross-tenant read and write denied | `tests/integration/test_tenant_isolation.py` | AC-GEN-202 |
 | claude.ai inline + side panel render | manual, `docs/NN-*.md` | AC-GEN-015 |
 | Open WebUI inline render + click round-trip | manual, `docs/NN-*.md` | AC-GEN-016 |
@@ -246,6 +288,8 @@ AC-GEN-010 and the Go half of AC-GEN-011, AC-GEN-014 and AC-GEN-017 join the
 **unit** job (`tests/run.sh` runs `go test ./...` beside pytest); AC-GEN-012,
 AC-GEN-013, the wire halves of AC-GEN-014 and AC-GEN-017, AC-GEN-101 and
 AC-GEN-102 join the **e2e** job; AC-GEN-201 and AC-GEN-202 the **integration**
-job (`.github/workflows/ci.yml`). The three manual ACs are evidence, not gates:
-they land as a `docs/NN-*.md` verdict and the row in `docs/README.md` before
+job (`.github/workflows/ci.yml`), which skips both cleanly when the Go
+toolchain or the stock PocketBase binary is missing. The three manual ACs are
+evidence, not gates: they land as a `docs/NN-*.md` verdict and the row in
+`docs/README.md` before
 the surface is called working. No PR merges with a red check.

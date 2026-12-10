@@ -42,15 +42,15 @@ const (
 // slack serves the two Slack endpoints. The secret is read once at boot:
 // rotating it means a restart, which beats a getenv on every request.
 type slack struct {
-	store  *store
+	data   *dataPlane
 	ids    *identityStore
 	secret string
 	client *http.Client
 }
 
-func newSlack(st *store, ids *identityStore) *slack {
+func newSlack(data *dataPlane, ids *identityStore) *slack {
 	return &slack{
-		store:  st,
+		data:   data,
 		ids:    ids,
 		secret: strings.TrimSpace(os.Getenv(slackSigningSecretName)),
 		client: &http.Client{Timeout: slackResponseWindow},
@@ -171,7 +171,14 @@ func (s *slack) command(re *core.RequestEvent) error {
 			Text:         denyText(appCounter, actionView, required),
 		})
 	}
-	count, err := s.store.count()
+	// Slack's identity is the linked user, so the tenant comes from that
+	// record like every other surface.
+	counter, err := s.data.storeFor(p)
+	if err != nil {
+		return re.JSON(http.StatusOK, slackReply{
+			ResponseType: "ephemeral", Text: err.Error()})
+	}
+	count, err := counter.Count(re.Request.Context())
 	if err != nil {
 		log.Printf("slack: read state: %v", err)
 		return re.String(http.StatusInternalServerError, "state read failed")
@@ -288,7 +295,12 @@ func (s *slack) interactions(re *core.RequestEvent) error {
 	if err := json.Unmarshal([]byte(action.Value), &context); err != nil {
 		return re.String(http.StatusBadRequest, "invalid action value")
 	}
-	count, err := s.store.apply(context)
+	counter, err := s.data.storeFor(p)
+	if err != nil {
+		return re.JSON(http.StatusOK, slackReply{
+			ResponseType: "ephemeral", Text: err.Error()})
+	}
+	count, err := counter.Apply(re.Request.Context(), context)
 	if err != nil {
 		// Slack needs its ack whatever the store did; the log carries the
 		// failure and the message simply does not update.

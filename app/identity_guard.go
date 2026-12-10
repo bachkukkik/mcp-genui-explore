@@ -1,16 +1,19 @@
-// Role-write guard (PRD 08, AC-GEN-137). `roles` decides every authorize()
-// gate, so the records API must never let a caller grant it to itself. Two
-// layers: the users collection rules close public signup and forbid `roles`
-// in a self-update, and the request hooks reject any role change that did not
-// come from a superuser.
+// Role- and tenant-write guard (PRD 08 AC-GEN-137, PRD 02 AC-GEN-202).
+// `roles` decides every authorize() gate and `tenant` decides which tenant's
+// data a request reads, so the records API must never let a caller grant
+// itself either. Two layers: the users collection rules forbid `roles` and
+// `tenant` in a self-update, and the request hooks reject any change to
+// either that did not come from a superuser.
 package main
 
 import "github.com/pocketbase/pocketbase/core"
 
 // usersUpdateRule keeps self-service profile edits working while refusing a
-// body that carries `roles`. PocketBase v0.40 resolves `:isset` to SQL
-// TRUE/FALSE, so a missing key satisfies `= false` and a present one fails.
-const usersUpdateRule = "id = @request.auth.id && @request.body.roles:isset = false"
+// body that carries `roles` or `tenant`. PocketBase v0.40 resolves `:isset`
+// to SQL TRUE/FALSE, so a missing key satisfies `= false` and a present one
+// fails.
+const usersUpdateRule = "id = @request.auth.id && " +
+	"@request.body.roles:isset = false && @request.body.tenant:isset = false"
 
 // ensureUsersRules applies the rules on every boot, idempotently: nil
 // CreateRule means only a superuser may create a user, so public signup and
@@ -31,21 +34,34 @@ func ensureUsersRules(app core.App) error {
 	return app.Save(users)
 }
 
-// bindUsersGuards rejects a `roles` change unless the request is a superuser.
-// Direct app.Save calls (the bootstrap seed, tests) never reach a request
-// hook, so this server's own code keeps writing roles.
+// bindUsersGuards rejects a `roles` or `tenant` change unless the request is
+// a superuser. Direct app.Save calls (the bootstrap seed, the admin API,
+// tests) never reach a request hook, so this server's own code keeps writing
+// both.
 func bindUsersGuards(app core.App) {
 	app.OnRecordCreateRequest(usersCollection).BindFunc(
 		func(e *core.RecordRequestEvent) error {
-			if !e.HasSuperuserAuth() && len(e.Record.GetStringSlice(rolesField)) > 0 {
+			if e.HasSuperuserAuth() {
+				return e.Next()
+			}
+			if len(e.Record.GetStringSlice(rolesField)) > 0 {
 				return e.BadRequestError("roles can only be set by a superuser", nil)
+			}
+			if e.Record.GetString(tenantField) != "" {
+				return e.BadRequestError("tenant can only be set by a superuser", nil)
 			}
 			return e.Next()
 		})
 	app.OnRecordUpdateRequest(usersCollection).BindFunc(
 		func(e *core.RecordRequestEvent) error {
-			if !e.HasSuperuserAuth() && rolesChanged(e.Record) {
+			if e.HasSuperuserAuth() {
+				return e.Next()
+			}
+			if rolesChanged(e.Record) {
 				return e.BadRequestError("roles can only be changed by a superuser", nil)
+			}
+			if tenantChanged(e.Record) {
+				return e.BadRequestError("tenant can only be changed by a superuser", nil)
 			}
 			return e.Next()
 		})
@@ -70,4 +86,9 @@ func rolesChanged(record *core.Record) bool {
 		seen[role]--
 	}
 	return false
+}
+
+// tenantChanged compares the submitted tenant with the stored one.
+func tenantChanged(record *core.Record) bool {
+	return record.GetString(tenantField) != record.Original().GetString(tenantField)
 }

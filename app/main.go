@@ -5,6 +5,7 @@
 package main
 
 import (
+	"context"
 	"database/sql"
 	"embed"
 	"encoding/json"
@@ -107,7 +108,13 @@ func registerRoutes(se *core.ServeEvent) error {
 	if err != nil {
 		return fmt.Errorf("read embedded ui: %w", err)
 	}
-	counter, err := newStore(se.App)
+	// Data mode is configuration, not a build tag: GENUI_TENANTS unset means
+	// embedded, exactly as before (PRD 02 "Data mode").
+	tenants, err := loadTenants(os.Getenv(tenantsEnv))
+	if err != nil {
+		return err
+	}
+	data, err := newDataPlane(se.App, tenants)
 	if err != nil {
 		return err
 	}
@@ -121,7 +128,7 @@ func registerRoutes(se *core.ServeEvent) error {
 	}
 	oauth := newOAuthServer(identities)
 	login := newLoginServer(identities)
-	admin := newAdminServer(identities, auth)
+	admin := newAdminServer(identities, auth, data)
 
 	se.Router.GET("/health", func(re *core.RequestEvent) error {
 		// Plain "ok" is the probe contract; ?verbose=1 adds the process's own
@@ -148,7 +155,7 @@ func registerRoutes(se *core.ServeEvent) error {
 	// and the tool handlers on the same identity (no shared mutable state).
 	streamable := mcp.NewStreamableHTTPHandler(
 		func(r *http.Request) *mcp.Server {
-			return newMCPServer(counter, string(page), principalFrom(r.Context()), identities)
+			return newMCPServer(data, string(page), principalFrom(r.Context()), identities)
 		},
 		&mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true},
 	)
@@ -179,12 +186,12 @@ func registerRoutes(se *core.ServeEvent) error {
 	// the /api/admin JSON API.
 	admin.register(se)
 
-	registerWebAPI(se, auth, identities, counter)
+	registerWebAPI(se, auth, identities, data)
 
 	// S4 Slack. Deliberately outside the bearer guard: Slack authenticates
 	// with its own request signature, and a bearer token would be a second
 	// secret with nothing to guard on these two paths.
-	slackAPI := newSlack(counter, identities)
+	slackAPI := newSlack(data, identities)
 	se.Router.POST("/slack/commands", slackAPI.command)
 	se.Router.POST("/slack/interactions", slackAPI.interactions)
 
@@ -203,7 +210,7 @@ func serve(handler http.HandlerFunc) func(*core.RequestEvent) error {
 // registerWebAPI serves the standalone renderer (S5). Identity is the browser
 // session cookie or a bearer token; every action passes authorize().
 func registerWebAPI(se *core.ServeEvent, auth *authenticator,
-	ids *identityStore, counter *store) {
+	ids *identityStore, data *dataPlane) {
 
 	se.Router.GET("/api/genui/card", func(re *core.RequestEvent) error {
 		p := auth.resolve(re.Request)
@@ -222,7 +229,11 @@ func registerWebAPI(se *core.ServeEvent, auth *authenticator,
 		if app == appOps {
 			return re.JSON(http.StatusOK, map[string]any{"messages": genui.OpsCard()})
 		}
-		count, err := counter.count()
+		counter, ok := storeForWeb(re.Response, data, p)
+		if !ok {
+			return nil
+		}
+		count, err := counter.Count(re.Request.Context())
 		if err != nil {
 			return re.JSON(http.StatusInternalServerError,
 				map[string]any{"error": "state read failed"})
@@ -258,7 +269,11 @@ func registerWebAPI(se *core.ServeEvent, auth *authenticator,
 		if body.Name != "" && body.Name != genui.ActionName {
 			return re.JSON(http.StatusBadRequest, map[string]any{"error": "unknown action"})
 		}
-		count, err := counter.apply(body.Context)
+		counter, ok := storeForWeb(re.Response, data, p)
+		if !ok {
+			return nil
+		}
+		count, err := counter.Apply(re.Request.Context(), body.Context)
 		if err != nil {
 			return re.JSON(http.StatusInternalServerError,
 				map[string]any{"error": "state write failed"})
@@ -289,6 +304,19 @@ func registerWebAPI(se *core.ServeEvent, auth *authenticator,
 		}
 		return re.JSON(http.StatusOK, map[string]any{"apps": rows})
 	})
+}
+
+// storeForWeb resolves the request's data store and, in remote mode without
+// an assignment, answers 403 itself with the resolver's denial.
+func storeForWeb(w http.ResponseWriter, data *dataPlane,
+	p *principal) (dataStore, bool) {
+
+	counter, err := data.storeFor(p)
+	if err != nil {
+		writeJSONError(w, http.StatusForbidden, err.Error())
+		return nil, false
+	}
+	return counter, true
 }
 
 // a2uiResult carries one A2UI payload in every shape a host may forward: a
@@ -325,7 +353,8 @@ func a2uiResult(display, messages []any, uri string) (*mcp.CallToolResult, error
 	}, nil
 }
 
-// store keeps the counter in PocketBase.
+// store keeps the counter in this process's PocketBase: embedded data mode,
+// the default and the only mode before tenants existed.
 type store struct {
 	app core.App
 }
@@ -371,7 +400,8 @@ func (s *store) record() (*core.Record, error) {
 	return record, nil
 }
 
-func (s *store) count() (int, error) {
+// Count reads the embedded count (the dataStore interface, embedded mode).
+func (s *store) Count(_ context.Context) (int, error) {
 	record, err := s.record()
 	if err != nil {
 		return 0, err
@@ -379,8 +409,8 @@ func (s *store) count() (int, error) {
 	return record.GetInt(counterField), nil
 }
 
-// apply runs one card action and returns the new count.
-func (s *store) apply(args map[string]any) (int, error) {
+// Apply runs one card action in the embedded store and returns the new count.
+func (s *store) Apply(_ context.Context, args map[string]any) (int, error) {
 	record, err := s.record()
 	if err != nil {
 		return 0, err

@@ -35,14 +35,46 @@ let app: App | undefined;
 let surface: {id: string} | undefined;
 
 function setStatus(text: string) {
+  statusEl.classList.remove('status-error');
   statusEl.textContent = text;
+}
+
+// Action denials render here: the host's tool error / HTTP error body is shown
+// as plain text, never markup, and no A2UI payload from that result is applied.
+function setStatusError(text: string) {
+  statusEl.classList.add('status-error');
+  statusEl.textContent = text;
+}
+
+function clearStatusError() {
+  if (statusEl.classList.contains('status-error')) setStatus('');
+}
+
+/** First text item of a CallToolResult, or a JSON error body, as one line. */
+function errorText(payload: any, fallback: string): string {
+  for (const item of payload?.content ?? []) {
+    if (item?.type === 'text' && typeof item.text === 'string' && item.text.trim()) {
+      return item.text.trim();
+    }
+  }
+  if (typeof payload?.error === 'string' && payload.error.trim()) {
+    let text = payload.error.trim();
+    if (typeof payload.app === 'string' && typeof payload.action === 'string') {
+      text += `: ${payload.app}.${payload.action}`;
+    }
+    if (typeof payload.required_role === 'string' && payload.required_role) {
+      text += ` needs role ${payload.required_role}`;
+    }
+    return text;
+  }
+  return fallback;
 }
 
 // No token in this mode: the browser holds the PocketBase session in an
 // HttpOnly cookie, so a same-origin fetch carries it. A 401 means the cookie
 // is absent or expired, and the only useful control is /login.
 function showLogin(message: string) {
-  statusEl.textContent = `${message} `;
+  setStatus(`${message} `);
   const link = document.createElement('a');
   link.href = '/login?next=/';
   link.textContent = 'Sign in';
@@ -110,22 +142,47 @@ const processor = new MessageProcessor(
   [basicCatalog],
   async (action) => {
     const call = {name: action.name, arguments: action.context ?? {}};
-    if (app) {
-      await ingest(await app.callServerTool(call));
-      return;
+    try {
+      if (app) {
+        const result = await app.callServerTool(call);
+        if (result?.isError) {
+          setStatusError(errorText(result, 'action failed'));
+          return;
+        }
+        clearStatusError();
+        await ingest(result);
+        return;
+      }
+      const res = await fetch('/api/genui/action', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: {'content-type': 'application/json'},
+        body: JSON.stringify({name: action.name, context: action.context ?? {}}),
+      });
+      if (res.status === 401) {
+        showLogin('Sign-in required.');
+        return;
+      }
+      if (!res.ok) {
+        let body: any;
+        try {
+          body = await res.json();
+        } catch {
+          body = undefined;
+        }
+        setStatusError(errorText(body, `action failed: HTTP ${res.status}`));
+        return;
+      }
+      const payload = await res.json();
+      if (payload?.isError) {
+        setStatusError(errorText(payload, 'action failed'));
+        return;
+      }
+      clearStatusError();
+      await ingest(payload);
+    } catch (err: any) {
+      setStatusError(`action failed: ${err?.message ?? String(err)}`);
     }
-    const res = await fetch('/api/genui/action', {
-      method: 'POST',
-      credentials: 'same-origin',
-      headers: {'content-type': 'application/json'},
-      body: JSON.stringify({name: action.name, context: action.context ?? {}}),
-    });
-    if (res.status === 401) {
-      showLogin('Sign-in required.');
-      return;
-    }
-    if (!res.ok) throw new Error(`action failed: HTTP ${res.status}`);
-    await ingest(await res.json());
   },
   {
     version: '1.0',
@@ -165,7 +222,9 @@ async function start() {
   if (hosted) {
     app = new App(
       {name: 'genui-explorer-app', version: '0.1.0'},
-      {},
+      // Actions leave the frame as tools/call; without the declared tools
+      // capability the client library refuses to send them.
+      {tools: {}},
       {autoResize: true},
     );
     app.ontoolresult = (result: any) => void ingest(result);

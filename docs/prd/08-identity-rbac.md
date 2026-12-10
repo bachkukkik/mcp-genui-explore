@@ -5,7 +5,8 @@
 > per claim. No layer-2 `kb/` page exists yet — the `llm-wiki` pass over
 > `./kb/` is pending — so facts cite the raw file inline, and anything it does
 > not state is `[ASSUMPTION]`-marked (funnel rule 2). ACs follow the AGENTS.md
-> §5 numbering; none of them is measured yet.
+> §5 numbering; the automated ones are measured by the Go unit tests and the
+> identity e2e driver.
 
 ## Context
 
@@ -193,89 +194,94 @@ boundary; not tested until that data mode exists].
 
 IDs follow AGENTS.md §5: `0NN` unit, `1NN` e2e, `2NN` integration. The manual
 host checks reuse the `04N` slot the way PRD 02 used `AC-GEN-015/016` for host
-renders — their evidence is a verdict doc, not a CI job. **Every test named
-below is planned, not yet written.** Until they exist, the document audits
-under *CI/CD Gate* are the only enforcement.
+renders — their evidence is a verdict doc, not a CI job. Every test named
+below exists and runs in the unit or e2e tier; the manual ones land as a
+verdict doc.
 
 ### Unit — authorization surface
 
 - **AC-GEN-030** — `POST /oauth/register` accepts a public client with a
   redirect URI and returns a `client_id` with no client secret.
-  _Verify:_ `tests/unit/test_identity_rbac.py` (AC-GEN-030), planned.
+  _Verify:_ `app/oauth_test.go` (AC-GEN-030).
 
 - **AC-GEN-031** — `/oauth/authorize` rejects a request with no
   `code_challenge`, and one with `code_challenge_method=plain`; `S256` is
   accepted. PKCE is required, not optional.
-  _Verify:_ `tests/unit/test_identity_rbac.py` (AC-GEN-031), planned.
+  _Verify:_ `app/oauth_test.go` (AC-GEN-031).
 
 - **AC-GEN-032** — `/oauth/authorize` rejects a `redirect_uri` that does not
   exactly match a registered URI, and does not redirect anywhere on rejection.
-  _Verify:_ `tests/unit/test_identity_rbac.py` (AC-GEN-032), planned.
+  _Verify:_ `app/oauth_test.go` (AC-GEN-032).
 
 - **AC-GEN-033** — `/oauth/token` rejects an authorization code presented with
   the wrong PKCE verifier, and a code replayed after use.
-  _Verify:_ `tests/unit/test_identity_rbac.py` (AC-GEN-033), planned.
+  _Verify:_ `app/oauth_test.go` (AC-GEN-033).
 
 - **AC-GEN-034** — A token whose `audience` is not the public `/mcp` resource
   is rejected at `/mcp`, even when it is otherwise valid and unexpired.
-  _Verify:_ `tests/unit/test_identity_rbac.py` (AC-GEN-034), planned.
+  _Verify:_ `app/oauth_test.go` (AC-GEN-034).
 
 - **AC-GEN-035** — A 401 from `/mcp` carries `WWW-Authenticate: Bearer
   resource_metadata="<public>/.well-known/oauth-protected-resource"`; a 200
   never carries the header.
-  _Verify:_ `tests/unit/test_identity_rbac.py` (AC-GEN-035), planned.
+  _Verify:_ `app/oauth_test.go` (AC-GEN-035).
 
 - **AC-GEN-036** — `authorize` denies a `viewer` on `act`, allows an
   `operator`, lets `admin` do both, and denies an unknown app, an unknown
   action and a user with no role.
-  _Verify:_ `tests/unit/test_identity_rbac.py` (AC-GEN-036), planned.
+  _Verify:_ `app/identity_test.go` (AC-GEN-036).
 
 - **AC-GEN-037** — A link nonce binds once: the second use, and a use past its
   expiry, both fail and leave `identities` unchanged.
-  _Verify:_ `tests/unit/test_identity_rbac.py` (AC-GEN-037), planned.
+  _Verify:_ `app/identity_test.go` (AC-GEN-037).
 
 - **AC-GEN-038** — An unlinked `team_id` + `user_id` produces the link message
   path; a linked pair resolves to the stored user; a pair from another team
   does not resolve to the same user.
-  _Verify:_ `tests/unit/test_identity_rbac.py` (AC-GEN-038), planned.
+  _Verify:_ `app/identity_test.go` (AC-GEN-038).
 
 - **AC-GEN-039** — The token store never holds a usable token: the minted value
   has no match in `oauth_tokens`, and its SHA-256 does.
-  _Verify:_ `tests/unit/test_identity_rbac.py` (AC-GEN-039), planned.
+  _Verify:_ `app/identity_test.go` (AC-GEN-039).
 
 ### E2E — the wire
 
 - **AC-GEN-130** — Discover, register, authorize, exchange, call: metadata →
   DCR → PocketBase login plus consent → `/oauth/token` → `tools/call` on `/mcp`
   succeeds against a running container.
-  _Verify:_ `tests/e2e/identity_e2e.py` (AC-GEN-130), planned.
+  _Verify:_ `tests/e2e/identity_e2e.py` (AC-GEN-130).
 
 - **AC-GEN-131** — A token minted for another audience, and an expired token,
   both get 401 with `resource_metadata` at `/mcp`.
-  _Verify:_ `tests/e2e/identity_e2e.py` (AC-GEN-131), planned.
+  _Verify:_ `tests/e2e/identity_e2e.py` (AC-GEN-131).
 
 - **AC-GEN-132** — A `?key=` query token and an unknown bearer token both get
   401; the static header token still works, and maps to the service role.
-  _Verify:_ `tests/e2e/identity_e2e.py` (AC-GEN-132), planned.
+  _Verify:_ `tests/e2e/identity_e2e.py` (AC-GEN-132).
 
 - **AC-GEN-133** — With a `viewer` token, `counter.view` succeeds and
   `counter.increment` returns a tool error; no A2UI payload is produced for
   the denied call.
-  _Verify:_ `tests/e2e/identity_e2e.py` (AC-GEN-133), planned.
+  _Verify:_ `tests/e2e/identity_e2e.py` (AC-GEN-133).
 
 - **AC-GEN-134** — With an `operator` token, `counter.increment` succeeds and
   the stored count moves.
-  _Verify:_ `tests/e2e/identity_e2e.py` (AC-GEN-134), planned.
+  _Verify:_ `tests/e2e/identity_e2e.py` (AC-GEN-134).
 
 - **AC-GEN-135** — A signed Slack request from an unlinked user returns an
   ephemeral link message; after binding, a `viewer` is denied `increment` and
   an `operator` is allowed, both as ephemerals or Block Kit replies.
-  _Verify:_ `tests/e2e/identity_e2e.py` (AC-GEN-135), planned.
+  _Verify:_ `tests/e2e/identity_e2e.py` (AC-GEN-135).
 
 - **AC-GEN-136** — The web API answers 401 without a session, 403 for a
   `viewer` on `act`, and 200 for an `operator`; the `ops` app is absent from a
   non-admin list and denies a direct call.
-  _Verify:_ `tests/e2e/identity_e2e.py` (AC-GEN-136), planned.
+  _Verify:_ `tests/e2e/identity_e2e.py` (AC-GEN-136).
+
+- **AC-GEN-137** — `roles` is writable only by a superuser: anonymous signup
+  with `roles` is rejected, a self-PATCH of `roles` fails and leaves the stored
+  roles unchanged, and a superuser PATCH succeeds.
+  _Verify:_ `tests/e2e/rbac_checks.py` (AC-GEN-137), run by the identity driver.
 
 ### Manual host checks
 
@@ -299,16 +305,16 @@ under *CI/CD Gate* are the only enforcement.
 
 | Expected behavior | Test file | Test IDs |
 |---|---|---|
-| DCR returns a public `client_id` | `tests/unit/test_identity_rbac.py` | AC-GEN-030 |
-| PKCE required, `plain` rejected | `tests/unit/test_identity_rbac.py` | AC-GEN-031 |
-| `redirect_uri` must match exactly | `tests/unit/test_identity_rbac.py` | AC-GEN-032 |
-| Code bound to verifier, single use | `tests/unit/test_identity_rbac.py` | AC-GEN-033 |
-| Audience must be the `/mcp` resource | `tests/unit/test_identity_rbac.py` | AC-GEN-034 |
-| 401 carries `resource_metadata`, 200 does not | `tests/unit/test_identity_rbac.py` | AC-GEN-035 |
-| `authorize` all cases, fail closed | `tests/unit/test_identity_rbac.py` | AC-GEN-036 |
-| Link nonce single use and expiry | `tests/unit/test_identity_rbac.py` | AC-GEN-037 |
-| Slack pair resolves, or gets the link path | `tests/unit/test_identity_rbac.py` | AC-GEN-038 |
-| Token store holds hashes only | `tests/unit/test_identity_rbac.py` | AC-GEN-039 |
+| DCR returns a public `client_id` | `app/oauth_test.go` | AC-GEN-030 |
+| PKCE required, `plain` rejected | `app/oauth_test.go` | AC-GEN-031 |
+| `redirect_uri` must match exactly | `app/oauth_test.go` | AC-GEN-032 |
+| Code bound to verifier, single use | `app/oauth_test.go` | AC-GEN-033 |
+| Audience must be the `/mcp` resource | `app/oauth_test.go` | AC-GEN-034 |
+| 401 carries `resource_metadata`, 200 does not | `app/oauth_test.go` | AC-GEN-035 |
+| `authorize` all cases, fail closed | `app/identity_test.go` | AC-GEN-036 |
+| Link nonce single use and expiry | `app/identity_test.go` | AC-GEN-037 |
+| Slack pair resolves, or gets the link path | `app/identity_test.go` | AC-GEN-038 |
+| Token store holds hashes only | `app/identity_test.go` | AC-GEN-039 |
 | Full OAuth dance to a `tools/call` | `tests/e2e/identity_e2e.py` | AC-GEN-130 |
 | Wrong audience and expired token get 401 | `tests/e2e/identity_e2e.py` | AC-GEN-131 |
 | `?key=` and unknown token rejected | `tests/e2e/identity_e2e.py` | AC-GEN-132 |
@@ -316,6 +322,7 @@ under *CI/CD Gate* are the only enforcement.
 | `operator` allowed `increment` over MCP | `tests/e2e/identity_e2e.py` | AC-GEN-134 |
 | Slack link, then deny and allow | `tests/e2e/identity_e2e.py` | AC-GEN-135 |
 | Web 401 / 403 / 200 and the hidden app | `tests/e2e/identity_e2e.py` | AC-GEN-136 |
+| `roles` writable only by a superuser | `tests/e2e/rbac_checks.py` | AC-GEN-137 |
 | claude.ai connect and gated pair | manual, `docs/12-identity-hosts.md` | AC-GEN-040 |
 | Open WebUI per-user connect and gated pair | manual, `docs/12-identity-hosts.md` | AC-GEN-041 |
 | Slack link and gated pair in a workspace | manual, `docs/12-identity-hosts.md` | AC-GEN-042 |
@@ -345,8 +352,9 @@ under *CI/CD Gate* are the only enforcement.
 **Medium** — the host contracts (401-first sign-in, DCR, audience validation,
 Slack's binding shape, Open WebUI's per-user OAuth) are quoted from the raw
 source with a URL per row. The endpoint layout, token lifetimes, role model and
-link flow are this repo's synthesis on top of those contracts, and the
-PocketBase-specific mechanisms are assumptions until the tests exist.
+link flow are this repo's synthesis on top of those contracts. The
+PocketBase-specific mechanisms are pinned by the Go unit tests and the e2e
+driver; the host behaviours still rest on the manual checks.
 
 ## Source Attribution
 
@@ -364,10 +372,11 @@ PocketBase-specific mechanisms are assumptions until the tests exist.
 
 ## CI/CD Gate
 
-AC-GEN-030..039 join the **unit** job once `tests/unit/test_identity_rbac.py`
-exists; AC-GEN-130..136 join the **e2e** job through
+AC-GEN-030..039 run in the **unit** job: `tests/run.sh` invokes
+`go test ./...`, which carries `app/oauth_test.go` and `app/identity_test.go`.
+AC-GEN-130..137 run in the **e2e** job through
 `tests/e2e/identity_e2e.py` (`.github/workflows/ci.yml`). The four manual ACs
 are evidence, not gates: they land as `docs/12-identity-hosts.md` plus a
-`docs/README.md` row before the surface is called working. Until the tests
-exist, this file is gated by `scripts/audit-chars.py`, `scripts/audit-size.py`
-and the `doctrine` and `secret-scan` jobs. No PR merges with a red check.
+`docs/README.md` row before the surface is called working. This file also
+stays gated by `scripts/audit-chars.py`, `scripts/audit-size.py` and the
+`doctrine` and `secret-scan` jobs. No PR merges with a red check.

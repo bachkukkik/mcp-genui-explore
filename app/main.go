@@ -1,11 +1,10 @@
 // mcp-genui-explorer — one binary: PocketBase for auth and data, an MCP server
-// at /mcp that ships an A2UI v1.0 surface as an MCP App, and the same renderer
-// bundled at / for our own web UI.
+// at /mcp that ships an A2UI v1.0 surface as an MCP App, the same renderer
+// bundled at / for our own web UI, and the OAuth 2.1 authorization server that
+// gives each MCP host a per-user token (PRD 08).
 package main
 
 import (
-	"context"
-	"crypto/subtle"
 	"database/sql"
 	"embed"
 	"encoding/json"
@@ -38,9 +37,6 @@ const (
 	// usersCollection is PocketBase's built-in auth collection. Only a token
 	// for a record here is an app credential — never `_superusers`.
 	usersCollection = "users"
-
-	cardResourceURI = "a2ui://genui/card"
-	cardDataURI     = "a2ui://genui/card/data"
 )
 
 //go:embed web/index.html
@@ -54,6 +50,7 @@ func main() {
 	}
 
 	app := pocketbase.New()
+	bindUsersGuards(app)
 
 	app.OnServe().BindFunc(func(se *core.ServeEvent) error {
 		if err := registerRoutes(se); err != nil {
@@ -110,15 +107,20 @@ func registerRoutes(se *core.ServeEvent) error {
 	if err != nil {
 		return fmt.Errorf("read embedded ui: %w", err)
 	}
-	store, err := newStore(se.App)
+	counter, err := newStore(se.App)
 	if err != nil {
 		return err
 	}
-	auth, err := newGuard(se.App)
+	identities, err := newIdentityStore(se.App)
 	if err != nil {
 		return err
 	}
-	server := newMCPServer(store, string(page))
+	auth, err := newAuthenticator(se.App, identities)
+	if err != nil {
+		return err
+	}
+	oauth := newOAuthServer(identities)
+	login := newLoginServer(identities)
 
 	se.Router.GET("/health", func(re *core.RequestEvent) error {
 		// Plain "ok" is the probe contract; ?verbose=1 adds the process's own
@@ -140,139 +142,148 @@ func registerRoutes(se *core.ServeEvent) error {
 		return re.HTML(http.StatusOK, string(page))
 	})
 
+	// One server per request: the stateless transport already creates one
+	// session per request, so carrying the principal this way keeps tools/list
+	// and the tool handlers on the same identity (no shared mutable state).
 	streamable := mcp.NewStreamableHTTPHandler(
-		func(*http.Request) *mcp.Server { return server },
-		// Stateless + JSON responses: no session header to lose behind a proxy.
+		func(r *http.Request) *mcp.Server {
+			return newMCPServer(counter, string(page), principalFrom(r.Context()), identities)
+		},
 		&mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true},
 	)
 	// One route per method: `Any("/mcp")` would collide with `GET /` in the
 	// std mux (a method-less path pattern is broader than a GET subtree).
 	for _, method := range []string{http.MethodPost, http.MethodGet, http.MethodDelete} {
 		se.Router.Route(method, "/mcp", func(re *core.RequestEvent) error {
-			auth.require(streamable).ServeHTTP(re.Response, re.Request)
+			auth.requireMCP(streamable).ServeHTTP(re.Response, re.Request)
 			return nil
 		})
 	}
 
-	se.Router.GET("/api/genui/card", func(re *core.RequestEvent) error {
-		if !auth.authorized(re.Request) {
-			writeUnauthorized(re.Response)
-			return nil
-		}
-		count, err := store.count()
-		if err != nil {
-			return re.JSON(http.StatusInternalServerError, map[string]any{"error": "state read failed"})
-		}
-		return re.JSON(http.StatusOK, map[string]any{"messages": genui.Card(count)})
-	})
+	// OAuth 2.1 discovery and authorization server (PRD 08).
+	se.Router.GET(protectedResourcePath, serve(oauth.protectedResource))
+	se.Router.GET("/.well-known/oauth-authorization-server", serve(oauth.authorizationServer))
+	se.Router.POST("/oauth/register", serve(oauth.register))
+	se.Router.GET("/oauth/authorize", serve(oauth.authorize))
+	se.Router.POST("/oauth/authorize", serve(oauth.authorize))
+	se.Router.POST("/oauth/token", serve(oauth.token))
 
-	se.Router.POST("/api/genui/action", func(re *core.RequestEvent) error {
-		if !auth.authorized(re.Request) {
-			writeUnauthorized(re.Response)
-			return nil
-		}
-		var body struct {
-			Name    string         `json:"name"`
-			Context map[string]any `json:"context"`
-		}
-		if err := json.NewDecoder(re.Request.Body).Decode(&body); err != nil {
-			return re.JSON(http.StatusBadRequest, map[string]any{"error": "invalid json body"})
-		}
-		if body.Name != "" && body.Name != genui.ActionName {
-			return re.JSON(http.StatusBadRequest, map[string]any{"error": "unknown action"})
-		}
-		count, err := store.apply(body.Context)
-		if err != nil {
-			return re.JSON(http.StatusInternalServerError, map[string]any{"error": "state write failed"})
-		}
-		return re.JSON(http.StatusOK, map[string]any{"messages": genui.CountUpdate(count)})
-	})
+	// Browser session and Slack account linking.
+	se.Router.GET("/login", serve(login.get))
+	se.Router.POST("/login", serve(login.post))
+	se.Router.GET("/link", serve(login.linkGet))
+	se.Router.POST("/link", serve(login.linkPost))
+
+	registerWebAPI(se, auth, identities, counter)
 
 	// S4 Slack. Deliberately outside the bearer guard: Slack authenticates
 	// with its own request signature, and a bearer token would be a second
 	// secret with nothing to guard on these two paths.
-	slackAPI := newSlack(store)
+	slackAPI := newSlack(counter, identities)
 	se.Router.POST("/slack/commands", slackAPI.command)
 	se.Router.POST("/slack/interactions", slackAPI.interactions)
 
 	return nil
 }
 
-// newMCPServer exposes one model-visible entry tool, one app-visible callback
-// tool and the ui:// resource that carries the renderer.
-func newMCPServer(store *store, page string) *mcp.Server {
-	server := mcp.NewServer(&mcp.Implementation{
-		Name:    "mcp-genui-explorer",
-		Title:   "GenUI Explorer",
-		Version: version,
-	}, nil)
+// serve adapts a plain net/http handler to PocketBase's router event. Every
+// new handler is a plain handler so the unit tier can drive it with httptest.
+func serve(handler http.HandlerFunc) func(*core.RequestEvent) error {
+	return func(re *core.RequestEvent) error {
+		handler(re.Response, re.Request)
+		return nil
+	}
+}
 
-	server.AddTool(&mcp.Tool{
-		Name:  "show_genui_card",
-		Title: "Show GenUI card",
-		Description: "Open the GenUI Explorer card: an A2UI v1.0 surface with a live " +
-			"counter and an increase button. Use it when the user asks to see the card.",
-		InputSchema: map[string]any{"type": "object", "properties": map[string]any{}},
-		Meta:        appMeta("model"),
-	}, func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		count, err := store.count()
-		if err != nil {
-			return nil, fmt.Errorf("read state: %w", err)
+// registerWebAPI serves the standalone renderer (S5). Identity is the browser
+// session cookie or a bearer token; every action passes authorize().
+func registerWebAPI(se *core.ServeEvent, auth *authenticator,
+	ids *identityStore, counter *store) {
+
+	se.Router.GET("/api/genui/card", func(re *core.RequestEvent) error {
+		p := auth.resolve(re.Request)
+		if p == nil {
+			writeWebUnauthorized(re.Response)
+			return nil
 		}
-		card := genui.Card(count)
-		return a2uiResult(card, card, cardResourceURI)
+		app := re.Request.URL.Query().Get("app")
+		if app == "" {
+			app = appCounter
+		}
+		if allow, required := ids.authorize(p.account(), app, actionView); !allow {
+			writeForbidden(re.Response, app, actionView, required)
+			return nil
+		}
+		if app == appOps {
+			return re.JSON(http.StatusOK, map[string]any{"messages": genui.OpsCard()})
+		}
+		count, err := counter.count()
+		if err != nil {
+			return re.JSON(http.StatusInternalServerError,
+				map[string]any{"error": "state read failed"})
+		}
+		return re.JSON(http.StatusOK, map[string]any{"messages": genui.Card(count)})
 	})
 
-	server.AddTool(&mcp.Tool{
-		Name:        "genui_action",
-		Title:       "GenUI action",
-		Description: "Apply a button action from the GenUI card and return the A2UI data-model update.",
-		InputSchema: map[string]any{
-			"type": "object",
-			"properties": map[string]any{
-				"op": map[string]any{
-					"type": "string", "enum": []string{"increment", "reset"}, "default": "increment",
-					"description": "State operation requested by the card.",
-				},
-				"step": map[string]any{
-					"type": "integer", "default": 1, "minimum": 1, "maximum": 100,
-					"description": "Amount to add when op is increment.",
-				},
-			},
-		},
-		Meta: mcp.Meta{"ui": map[string]any{"visibility": []string{"app"}}},
-	}, func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		args := map[string]any{}
-		if len(req.Params.Arguments) > 0 {
-			if err := json.Unmarshal(req.Params.Arguments, &args); err != nil {
-				return nil, fmt.Errorf("invalid arguments: %w", err)
+	se.Router.POST("/api/genui/action", func(re *core.RequestEvent) error {
+		p := auth.resolve(re.Request)
+		if p == nil {
+			writeWebUnauthorized(re.Response)
+			return nil
+		}
+		var body struct {
+			Name    string         `json:"name"`
+			App     string         `json:"app"`
+			Context map[string]any `json:"context"`
+		}
+		if err := json.NewDecoder(re.Request.Body).Decode(&body); err != nil {
+			return re.JSON(http.StatusBadRequest, map[string]any{"error": "invalid json body"})
+		}
+		if body.App == "" {
+			body.App = appCounter
+		}
+		if allow, required := ids.authorize(p.account(), body.App, actionAct); !allow {
+			writeForbidden(re.Response, body.App, actionAct, required)
+			return nil
+		}
+		if body.App != appCounter {
+			return re.JSON(http.StatusBadRequest,
+				map[string]any{"error": "app has no actions"})
+		}
+		if body.Name != "" && body.Name != genui.ActionName {
+			return re.JSON(http.StatusBadRequest, map[string]any{"error": "unknown action"})
+		}
+		count, err := counter.apply(body.Context)
+		if err != nil {
+			return re.JSON(http.StatusInternalServerError,
+				map[string]any{"error": "state write failed"})
+		}
+		return re.JSON(http.StatusOK, map[string]any{"messages": genui.CountUpdate(count)})
+	})
+
+	se.Router.GET("/api/genui/apps", func(re *core.RequestEvent) error {
+		p := auth.resolve(re.Request)
+		if p == nil {
+			writeWebUnauthorized(re.Response)
+			return nil
+		}
+		apps, err := ids.visibleApps(p.account())
+		if err != nil {
+			return re.JSON(http.StatusInternalServerError,
+				map[string]any{"error": "app list failed"})
+		}
+		rows := make([]map[string]any, 0, len(apps))
+		for _, app := range apps {
+			actions := []string{actionView}
+			if allow, _ := ids.authorize(p.account(), app.Slug, actionAct); allow {
+				actions = append(actions, actionAct)
 			}
+			rows = append(rows, map[string]any{
+				"slug": app.Slug, "title": app.Title, "actions": actions,
+			})
 		}
-		count, err := store.apply(args)
-		if err != nil {
-			return nil, fmt.Errorf("write state: %w", err)
-		}
-		// The text item is the card at the new count; the resource stays the
-		// one-message patch the app applies.
-		patch := genui.CountUpdate(count)
-		return a2uiResult(genui.Card(count), patch, cardDataURI)
+		return re.JSON(http.StatusOK, map[string]any{"apps": rows})
 	})
-
-	server.AddResource(&mcp.Resource{
-		URI:         genui.AppURI,
-		Name:        "GenUI card app",
-		Title:       "GenUI Explorer card",
-		Description: "Self-contained MCP App with an embedded A2UI renderer.",
-		MIMEType:    genui.AppMIME,
-	}, func(ctx context.Context, req *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
-		return &mcp.ReadResourceResult{Contents: []*mcp.ResourceContents{{
-			URI:      genui.AppURI,
-			MIMEType: genui.AppMIME,
-			Text:     page,
-		}}}, nil
-	})
-
-	return server
 }
 
 // a2uiResult carries one A2UI payload in every shape a host may forward: a
@@ -307,18 +318,6 @@ func a2uiResult(display, messages []any, uri string) (*mcp.CallToolResult, error
 		},
 		StructuredContent: map[string]any{"a2ui": messages},
 	}, nil
-}
-
-// appMeta is the MCP Apps tool annotation. `ui/resourceUri` is the legacy key;
-// hosts that predate the nested form still read it.
-func appMeta(visibility string) mcp.Meta {
-	return mcp.Meta{
-		"ui": map[string]any{
-			"resourceUri": genui.AppURI,
-			"visibility":  []string{visibility},
-		},
-		"ui/resourceUri": genui.AppURI,
-	}
 }
 
 // store keeps the counter in PocketBase.
@@ -392,86 +391,4 @@ func (s *store) apply(args map[string]any) (int, error) {
 		return 0, err
 	}
 	return count, nil
-}
-
-// guard is the AC-GEN-013 gate. Two credentials open it: the static
-// MCP_BEARER_TOKEN, compared in constant time, and a PocketBase auth token for
-// a record in the built-in `users` collection, validated by PocketBase itself.
-// Either arrives as `Authorization: Bearer` or, absent that header, as `?key=`
-// (claude.ai custom connectors send no headers; a query secret can land in
-// proxy logs — a dev/exploration trade-off). An empty token never matches.
-type guard struct {
-	app   core.App
-	token string
-	// open is GENUI_DEV_NOAUTH=1 with no static token: a local run only.
-	open bool
-}
-
-func newGuard(app core.App) (*guard, error) {
-	token := strings.TrimSpace(os.Getenv("MCP_BEARER_TOKEN"))
-	open := token == "" && os.Getenv("GENUI_DEV_NOAUTH") == "1"
-	if token == "" && !open {
-		return nil, errors.New(
-			"MCP_BEARER_TOKEN is not set: refusing to expose /mcp and /api/genui/* " +
-				"(set GENUI_DEV_NOAUTH=1 for a local no-auth run)",
-		)
-	}
-	return &guard{app: app, token: token, open: open}, nil
-}
-
-func (g *guard) authorized(r *http.Request) bool {
-	if g.open {
-		return true
-	}
-	presented := presentedToken(r)
-	if presented == "" {
-		return false
-	}
-	if g.token != "" && subtle.ConstantTimeCompare([]byte(presented), []byte(g.token)) == 1 {
-		return true
-	}
-	return g.userToken(presented)
-}
-
-// presentedToken reads the bearer value from the Authorization header or, when
-// no header is sent, from the `?key=` fallback. Empty when neither carries one.
-func presentedToken(r *http.Request) string {
-	const prefix = "Bearer "
-	header := r.Header.Get("Authorization")
-	if header == "" {
-		return strings.TrimSpace(r.URL.Query().Get("key"))
-	}
-	if !strings.HasPrefix(header, prefix) {
-		return ""
-	}
-	return strings.TrimSpace(strings.TrimPrefix(header, prefix))
-}
-
-// userToken validates a PocketBase auth token and accepts it only for a record
-// in the `users` collection. A token minted for any other auth collection —
-// `_superusers` above all — is not an app credential.
-func (g *guard) userToken(token string) bool {
-	record, err := g.app.FindAuthRecordByToken(token, core.TokenTypeAuth)
-	if err != nil || record == nil {
-		return false
-	}
-	collection := record.Collection()
-	return collection != nil && collection.Name == usersCollection
-}
-
-func (g *guard) require(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !g.authorized(r) {
-			writeUnauthorized(w)
-			return
-		}
-		next.ServeHTTP(w, r)
-	})
-}
-
-func writeUnauthorized(w http.ResponseWriter) {
-	w.Header().Set("WWW-Authenticate", `Bearer realm="genui"`)
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusUnauthorized)
-	_, _ = w.Write([]byte(`{"error":"unauthorized"}`))
 }

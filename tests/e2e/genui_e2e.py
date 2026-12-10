@@ -30,7 +30,12 @@ import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
-from pb_auth import mint_tokens
+from pb_auth import (
+    add_identity,
+    create_user,
+    mint_tokens,
+    superuser_token,
+)
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 IMAGE = os.environ.get("GENUI_IMAGE", "mcp-genui-explorer:e2e")
@@ -290,12 +295,13 @@ def ac_gen_013_auth():
     status, _, _ = http("/mcp", token="wrong-token", payload={"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
     check("AC-GEN-013", status == 401, f"/mcp with a bad token -> {status}")
 
-    # `?key=` fallback: hosts that cannot set headers (claude.ai connectors).
+    # `?key=` is removed (PRD 08): a credential in the query string gets the
+    # same 401 as no token at all.
     status, _, _ = http(
         f"/mcp?key={TOKEN}", token=None,
         payload={"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
     )
-    check("AC-GEN-013", status == 200, f"POST /mcp?key=<token> -> {status}")
+    check("AC-GEN-013", status == 401, f"POST /mcp?key=<token> -> {status}")
     status, _, _ = http(
         "/mcp?key=wrong", token=None,
         payload={"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
@@ -348,10 +354,9 @@ def ac_gen_013_auth():
 def ac_gen_017_ca_bundle():
     """AC-GEN-017 (image half): the scratch image ships a CA bundle.
 
-    The Slack `response_url` POST is outbound HTTPS. Without a trust store every
-    call dies with `x509: certificate signed by unknown authority`, and no e2e
-    can notice: the Slack checks stop at our own endpoints because CI has no
-    workspace. So the bundle is read straight out of the built image.
+    The `response_url` POST is outbound HTTPS. Without a trust store every call
+    dies with `x509: certificate signed by unknown authority`, and the Slack
+    checks stop at our endpoints, so the bundle is read from the image.
     """
     with tempfile.TemporaryDirectory() as tmp:
         bundle = os.path.join(tmp, "ca-certificates.crt")
@@ -418,7 +423,14 @@ class Recorder(BaseHTTPRequestHandler):
 def ac_gen_017_slack():
     """AC-GEN-017: a signed slash command renders the card, a signed block
     action moves the count, and a non-Slack response_url is never called."""
-    body = b"command=%2Fgenui&text=show&user_id=U1"
+    # ACL 08: Slack identity is a bound mapping. Seed one operator identity so
+    # this test still covers the card and the button, not the link flow.
+    superuser = superuser_token(BASE, CONTAINER)
+    slack_user = create_user(BASE, superuser, "e2e-slack@example.com",
+                             "e2e-slack-password-123", ["operator"])
+    add_identity(BASE, superuser, "slack", "T-E2E:U1", slack_user)
+
+    body = b"command=%2Fgenui&text=show&team_id=T-E2E&user_id=U1"
     status, reply = post_form("/slack/commands", body, slack_headers(body))
     document = json.loads(reply) if status == 200 else {}
     blocks = json.dumps(document.get("blocks", []))
@@ -453,6 +465,8 @@ def ac_gen_017_slack():
         {
             "type": "block_actions",
             "trigger_id": "e2e-trigger",
+            "team": {"id": "T-E2E"},
+            "user": {"id": "U1"},
             "response_url": f"https://127.0.0.1:{port}/hook",
             "actions": [
                 {"action_id": "genui_action", "value": json.dumps({"op": "increment", "step": 1})}

@@ -89,6 +89,10 @@ jobs:
       - name: Container E2E (AC-GEN-012, 013, 017, 101, 102)
         run: python3 tests/e2e/genui_e2e.py
 
+      # Identity, OAuth 2.1 and RBAC (PRD 08) against the image just built.
+      - name: Identity E2E (AC-GEN-130..136)
+        run: python3 tests/e2e/identity_e2e.py --skip-build
+
       - name: Container logs on failure
         if: failure()
         run: docker logs genui-e2e || true

@@ -15,7 +15,6 @@ import {App, PostMessageTransport} from '@modelcontextprotocol/ext-apps';
 const A2UI_MIME = 'application/a2ui+json';
 const SURFACE_ID = 'genui_card';
 const HANDSHAKE_TIMEOUT_MS = 3000;
-const TOKEN_STORAGE_KEY = 'genui_token';
 
 setMarkdownRenderer(renderMarkdown);
 
@@ -31,36 +30,23 @@ for (const component of basicCatalog.components.values()) {
 const root = document.querySelector<HTMLElement>('#surface-root')!;
 const statusEl = document.querySelector<HTMLElement>('#status')!;
 
-// A sandboxed host iframe (`sandbox="allow-scripts"`, srcdoc, opaque origin)
-// throws on every `localStorage` access, so storage is treated as optional:
-// a missing or forbidden store just means the token does not persist. These
-// must never throw at module load or the whole app dies before the handshake.
-function readStoredToken(): string | null {
-  try {
-    return localStorage.getItem(TOKEN_STORAGE_KEY);
-  } catch {
-    return null;
-  }
-}
-
-function writeStoredToken(value: string): void {
-  try {
-    localStorage.setItem(TOKEN_STORAGE_KEY, value);
-  } catch {
-    // No storage in this frame; the token still arrives via ?token=.
-  }
-}
-
-const params = new URLSearchParams(location.search);
-const token = params.get('token') ?? readStoredToken() ?? '';
-if (token) writeStoredToken(token);
-
 const hosted = window.parent !== window;
 let app: App | undefined;
 let surface: {id: string} | undefined;
 
 function setStatus(text: string) {
   statusEl.textContent = text;
+}
+
+// No token in this mode: the browser holds the PocketBase session in an
+// HttpOnly cookie, so a same-origin fetch carries it. A 401 means the cookie
+// is absent or expired, and the only useful control is /login.
+function showLogin(message: string) {
+  statusEl.textContent = `${message} `;
+  const link = document.createElement('a');
+  link.href = '/login?next=/';
+  link.textContent = 'Sign in';
+  statusEl.append(link);
 }
 
 function paint() {
@@ -130,12 +116,14 @@ const processor = new MessageProcessor(
     }
     const res = await fetch('/api/genui/action', {
       method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        ...(token ? {authorization: `Bearer ${token}`} : {}),
-      },
+      credentials: 'same-origin',
+      headers: {'content-type': 'application/json'},
       body: JSON.stringify({name: action.name, context: action.context ?? {}}),
     });
+    if (res.status === 401) {
+      showLogin('Sign-in required.');
+      return;
+    }
     if (!res.ok) throw new Error(`action failed: HTTP ${res.status}`);
     await ingest(await res.json());
   },
@@ -155,9 +143,11 @@ processor.onSurfaceCreated((created: {id: string}) => {
 });
 
 async function loadFromHttp() {
-  const res = await fetch('/api/genui/card', {
-    headers: token ? {authorization: `Bearer ${token}`} : {},
-  });
+  const res = await fetch('/api/genui/card', {credentials: 'same-origin'});
+  if (res.status === 401) {
+    showLogin('Sign-in required.');
+    return;
+  }
   if (!res.ok) throw new Error(`card fetch failed: HTTP ${res.status}`);
   await ingest(await res.json());
 }

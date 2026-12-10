@@ -1,5 +1,10 @@
 # 11 — GenUI Host Delivery
 
+> Superseded in part by PRD 08 (identity & RBAC). The run below predates it:
+> `?key=` is removed, MCP hosts sign in through the OAuth 2.1 authorization
+> server, and every action passes `authorize()`. The render and transport
+> observations still describe the hosts; the token transport does not.
+
 ## What
 
 One MCP server delivers the same A2UI card to Open WebUI 0.14.0, claude.ai
@@ -106,12 +111,12 @@ message in place, 3 to 4.
 
 | Gap | State |
 |---|---|
-| Auth | Static shared bearer token; PocketBase user auth and claude.ai OAuth are phase 2 |
+| Auth | PRD 08 landed: OAuth 2.1 for MCP hosts, roles on `users`, Slack binding. A manual host re-run is pending (AC-GEN-040..043) |
 | Remote data mode | AC-GEN-201 not built (PocketHost tenant) |
 | Degrade path | AC-GEN-014 not built |
 | Fly.io | `fly.toml` exists, target not deployed |
 | Slack in CI | The e2e test cannot sign a real `response_url`, so the CA defect escapes CI |
-| Token transport | `?key=` can reach proxy logs; "Add extra header" is the better path |
+| Token transport | Resolved: `?key=` is removed; only `Authorization: Bearer` is read |
 
 ## Verification
 
@@ -162,15 +167,17 @@ Manual host checks:
   text string and drops the resource, so the first render is empty.
 - **Missing CA bundle** — the Slack click stores the new count but the TLS
   POST to `hooks.slack.com` fails, so the message never changes.
-- **Token in the query string** — `?key=` works, but a proxy log can record
-  it, and the connector still uses this path.
+- **Token in the query string (historical)** — this run used `?key=`, which a
+  proxy log can record. PRD 08 removed it; the connector must send the header
+  or complete the OAuth flow.
 - **Slack `response_url` unseen by CI** — the e2e test signs its own payloads
   and cannot receive a real `response_url`, so CI stays green while a live
   click fails.
 - **No side panel in Open WebUI** — tool output never reaches the Artifacts
   pane, which opens only for `html` or `svg` code fences in model text.
-- **Static shared token** — one bearer token serves every host and user;
-  PocketBase user auth and claude.ai OAuth are phase 2.
+- **Static shared token (historical)** — one bearer token served every host
+  and user during this run; PRD 08 replaces it with per-user OAuth tokens for
+  MCP hosts, keeping the static token as a service principal only.
 - **Unbuilt phase-2 paths** — remote data mode (AC-GEN-201), the degrade path
   (AC-GEN-014) and the Fly.io target (`fly.toml` only) have no run.
 
@@ -182,19 +189,19 @@ Manual host checks:
   then the resource, then the prefixed text.
 - `d6abba1` copies `ca-certificates.crt` into the runtime image and logs a
   non-2xx `response_url` reply.
-- Move the connector to "Add extra header" with an `Authorization` header,
-  then retire `?key=` when no host needs it. Phase 2 OAuth replaces both.
+- `?key=` is retired (PRD 08); the connector sends an `Authorization` header
+  or completes the OAuth flow, and the browser uses a cookie session.
 - Keep the manual Slack click in this doc as the gate; the e2e test keeps its
   assertion that no non-Slack `response_url` is called.
 - Inline is the Open WebUI surface, per PRD 02; the host offers no hook for a
   side panel.
-- Phase 2 adds PocketBase user auth and an OAuth flow for claude.ai; until
-  then a rotation means a redeploy.
+- PRD 08 adds PocketBase user auth and OAuth 2.1 for MCP hosts; the static
+  token remains only as a service principal.
 - Each gap has an AC or a plan entry in PRD 02; the Fly deploy waits for a
   decision, and the two ACs stay open there.
 
 ## Verdict
 
-**Partial.** All three hosts render the card and round-trip a click against
-one shared counter, but delivery rests on a static shared token, two ACs
-remain unbuilt, and the Slack click path has no CI coverage.
+**Stale.** The 2026-12-10 run proved the three host renders against one shared
+counter, but it predates PRD 08: `?key=` is gone and per-user OAuth plus roles
+are the MCP path, so AC-GEN-040..043 need a fresh manual run.

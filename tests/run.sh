@@ -54,6 +54,8 @@ else
   # Builds the image, runs one container on :18090 with a token, drives real
   # JSON-RPC, measures image size and idle RSS, then removes the container.
   python3 tests/e2e/genui_e2e.py || fail=1
+  # Identity/OAuth/RBAC (PRD 08) reuses the image the first driver built.
+  python3 tests/e2e/identity_e2e.py --skip-build || fail=1
 fi
 
 echo

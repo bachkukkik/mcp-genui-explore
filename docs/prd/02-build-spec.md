@@ -106,15 +106,18 @@ that carries it, and the file exists unless this line says otherwise.
   _Verify:_ `tests/e2e/genui_e2e.py` (AC-GEN-012) against a running
   container — the claim is about the wire, so it is a wire test.
 
-- **AC-GEN-013** — A call with no PocketBase session, or a bad one, is rejected
-  before any A2UI is generated. Two credentials open the gate: the static
-  bearer token, and a PocketBase auth token for a record in the `users`
-  collection — never a `_superusers` token. Either may arrive as the `?key=`
-  query parameter when no Authorization header is sent (claude.ai custom
-  connectors cannot set headers; an empty `key` never matches).
+- **AC-GEN-013** — A call with no credential, or a bad one, is rejected before
+  any A2UI is generated. The credential travels in `Authorization: Bearer`
+  only: the static `MCP_BEARER_TOKEN`, an OAuth 2.1 access token minted by this
+  server, or a PocketBase auth token for a record in the `users` collection —
+  never a `_superusers` token. PRD 08 supersedes the former `?key=` fallback:
+  a query-string token now gets the same 401 as no token at all. The bearer
+  then passes `authorize(user, app, action)` before any tool runs.
   _Verify:_ `tests/e2e/genui_e2e.py` (AC-GEN-013): a token minted in the
-  container for a `users` record opens `/mcp`; a `_superusers` token and an
-  unsigned JWT are refused.
+  container for a `users` record opens `/mcp`; a `_superusers` token, an
+  unsigned JWT, and `?key=<valid token>` are refused.
+  `tests/e2e/identity_e2e.py` (AC-GEN-132) repeats the query-string refusal
+  and pins the static token's service role.
 
 - **AC-GEN-014** — The A2UI fixture pins the A2UI v1.0 payload, and the
   Markdown degrade path renders the card when a surface rejects the app: the
@@ -165,7 +168,7 @@ that carries it, and the file exists unless this line says otherwise.
 | `fly.toml` pins 256 MB `shared-cpu-1x` + auto-stop | `tests/unit/test_genui_config.py` | AC-GEN-010 |
 | A2UI fixture -> Block Kit fixture | `app/genui/genui_test.go` | AC-GEN-011 |
 | `/mcp` lists tool + `ui://` resource with the MCP App mime | `tests/e2e/genui_e2e.py` | AC-GEN-012 |
-| No token, bad token, `users` token, `_superusers` token | `tests/e2e/genui_e2e.py` | AC-GEN-013 |
+| No token, bad token, `users` token, `_superusers` token, `?key=` | `tests/e2e/genui_e2e.py`, `tests/e2e/identity_e2e.py` | AC-GEN-013, AC-GEN-132 |
 | A2UI v1.0 validity + Markdown degrade path | `app/genui/genui_test.go` | AC-GEN-014 |
 | Markdown degrade text on the wire | `tests/e2e/genui_e2e.py` | AC-GEN-014 |
 | Container builds, `/health` and `/` answer, image <= 50 MB | `tests/e2e/genui.bats` | AC-GEN-101 |

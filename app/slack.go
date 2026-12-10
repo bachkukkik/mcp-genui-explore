@@ -43,13 +43,15 @@ const (
 // rotating it means a restart, which beats a getenv on every request.
 type slack struct {
 	store  *store
+	ids    *identityStore
 	secret string
 	client *http.Client
 }
 
-func newSlack(st *store) *slack {
+func newSlack(st *store, ids *identityStore) *slack {
 	return &slack{
 		store:  st,
+		ids:    ids,
 		secret: strings.TrimSpace(os.Getenv(slackSigningSecretName)),
 		client: &http.Client{Timeout: slackResponseWindow},
 	}
@@ -151,8 +153,23 @@ func slackCardReply(count int, replace bool) (slackReply, error) {
 // form-encoded text, but the reply needs no argument: the command is "show me
 // the card", so only the state matters.
 func (s *slack) command(re *core.RequestEvent) error {
-	if _, status := s.readVerified(re); status != 0 {
+	body, status := s.readVerified(re)
+	if status != 0 {
 		return re.String(status, slackRefusal(status))
+	}
+	form, err := url.ParseQuery(string(body))
+	if err != nil {
+		return re.String(http.StatusBadRequest, "invalid form body")
+	}
+	p, linked := s.principal(form.Get("team_id"), form.Get("user_id"))
+	if !linked {
+		return s.answerLink(re, form.Get("team_id"), form.Get("user_id"))
+	}
+	if allow, required := s.ids.authorize(p.account(), appCounter, actionView); !allow {
+		return re.JSON(http.StatusOK, slackReply{
+			ResponseType: "ephemeral",
+			Text:         denyText(appCounter, actionView, required),
+		})
 	}
 	count, err := s.store.count()
 	if err != nil {
@@ -167,6 +184,41 @@ func (s *slack) command(re *core.RequestEvent) error {
 	return re.JSON(http.StatusOK, reply)
 }
 
+// principal resolves the signed team+user pair through `identities`. A pair
+// with no row is not an error: it is the link flow's entry point.
+func (s *slack) principal(team, userID string) (*principal, bool) {
+	if team == "" || userID == "" {
+		return nil, false
+	}
+	u, err := s.ids.userForSubject(providerSlack, slackSubject(team, userID))
+	if err != nil {
+		return nil, false
+	}
+	return &principal{user: *u, kind: kindUser}, true
+}
+
+// answerLink mints a single-use nonce and answers ephemerally: the channel
+// never sees another person's link.
+func (s *slack) answerLink(re *core.RequestEvent, team, userID string) error {
+	if team == "" || userID == "" {
+		return re.JSON(http.StatusOK, slackReply{
+			ResponseType: "ephemeral",
+			Text:         "Slack sent no team_id/user_id, so this workspace cannot be linked.",
+		})
+	}
+	nonce, err := s.ids.createLinkNonce(providerSlack,
+		slackSubject(team, userID), time.Now())
+	if err != nil {
+		log.Printf("slack: create link nonce: %v", err)
+		return re.String(http.StatusInternalServerError, "link failed")
+	}
+	link := publicBase(re.Request) + "/link?nonce=" + url.QueryEscape(nonce)
+	return re.JSON(http.StatusOK, slackReply{
+		ResponseType: "ephemeral",
+		Text:         "Link your account first (10 minutes, single use): " + link,
+	})
+}
+
 // slackAction is the one element of an interactivity payload that matters:
 // which button, and the JSON context its value carries.
 type slackAction struct {
@@ -175,10 +227,16 @@ type slackAction struct {
 }
 
 // slackPayload is the subset of an interactivity payload this app reads.
+type slackUser struct {
+	ID string `json:"id"`
+}
+
 type slackPayload struct {
 	Type        string        `json:"type"`
 	ResponseURL string        `json:"response_url"`
 	Actions     []slackAction `json:"actions"`
+	Team        slackUser     `json:"team"`
+	User        slackUser     `json:"user"`
 }
 
 // cardAction returns our button's action. Everything else — another block
@@ -215,6 +273,16 @@ func (s *slack) interactions(re *core.RequestEvent) error {
 	if !ours {
 		re.Response.WriteHeader(http.StatusOK)
 		return nil
+	}
+	p, linked := s.principal(payload.Team.ID, payload.User.ID)
+	if !linked {
+		return s.answerLink(re, payload.Team.ID, payload.User.ID)
+	}
+	if allow, required := s.ids.authorize(p.account(), appCounter, actionAct); !allow {
+		return re.JSON(http.StatusOK, slackReply{
+			ResponseType: "ephemeral",
+			Text:         denyText(appCounter, actionAct, required),
+		})
 	}
 	context := map[string]any{}
 	if err := json.Unmarshal([]byte(action.Value), &context); err != nil {

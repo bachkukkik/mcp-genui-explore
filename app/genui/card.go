@@ -164,5 +164,40 @@ func CountUpdate(count int) []any {
 	}
 }
 
+// OpsSurfaceID is the admin-only surface's id, kept apart from the counter so
+// a host never mixes their component trees.
+const OpsSurfaceID = "genui_ops"
+
+// OpsCard is the whole payload for the admin-only `ops` app. It is small on
+// purpose: the app exists to make hiding and denial demonstrable.
+func OpsCard() []any {
+	return []any{
+		CreateSurfaceMessage{
+			Version:       Version10,
+			CreateSurface: CreateSurface{SurfaceID: OpsSurfaceID, CatalogID: CatalogID},
+		},
+		UpdateComponentsMessage{
+			Version: Version10,
+			UpdateComponents: UpdateComponents{
+				SurfaceID: OpsSurfaceID,
+				Components: []Component{
+					{ID: "root", Component: "Card", Child: "ops_column"},
+					{ID: "ops_column", Component: "Column", Children: []string{"ops_title", "ops_body"}},
+					{ID: "ops_title", Component: "Text", Text: "### GenUI Ops"},
+					{ID: "ops_body", Component: "Text", Text: "Admin-only operational surface."},
+				},
+			},
+		},
+		UpdateDataModelMessage{
+			Version: Version10,
+			UpdateDataModel: UpdateDataModel{
+				SurfaceID: OpsSurfaceID,
+				Path:      RootPath,
+				Value:     map[string]any{"status": "ok"},
+			},
+		},
+	}
+}
+
 // Marshal renders any payload as compact JSON.
 func Marshal(v any) ([]byte, error) { return json.Marshal(v) }

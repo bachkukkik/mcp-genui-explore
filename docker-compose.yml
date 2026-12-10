@@ -10,6 +10,14 @@ services:
     environment:
       # Name only — the value comes from the untracked .env / deployment env.
       MCP_BEARER_TOKEN: ${MCP_BEARER_TOKEN:-}
+      # Public origin of /mcp and the OAuth issuer. Unset is a local-test
+      # fallback to the request host; set it in any real deployment.
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-}
+      # Role of the static service principal (viewer|operator, never admin).
+      GENUI_SERVICE_ROLE: ${GENUI_SERVICE_ROLE:-operator}
+      # Optional one-time admin seed on a fresh data dir; empty seeds nothing.
+      GENUI_BOOTSTRAP_ADMIN_EMAIL: ${GENUI_BOOTSTRAP_ADMIN_EMAIL:-}
+      GENUI_BOOTSTRAP_ADMIN_PASSWORD: ${GENUI_BOOTSTRAP_ADMIN_PASSWORD:-}
       # Dev-only opt-in: run /mcp without a bearer token (for connector tests).
       GENUI_DEV_NOAUTH: ${GENUI_DEV_NOAUTH:-}
       # S4 Slack request signing. Unset means /slack/* answers 503; there is

@@ -7,23 +7,29 @@
 
 ## Domain
 
-> Replace with this project's knowledge domain. Be explicit about scope — the domain
-> statement is what stops the KB from accreting general-purpose material that belongs
-> in a model's head, not in this repo.
+The **mcp-genui-explorer** repo: one Go binary that embeds PocketBase and
+serves a generative-UI (GenUI) app to claude.ai, Open WebUI, Slack and its own
+web UI over MCP, with A2UI as the payload format. Specifically —
 
-The **[project]** repo: [what the KB is about]. Specifically —
+- **Delivery surfaces** — MCP Apps as the vessel, A2UI as the payload, Block Kit
+  as the Slack translation, and what each host actually renders.
+- **Identity, authorization and tenancy** — per-surface sign-in through one
+  OAuth 2.1 resource server, RBAC, and per-tenant data isolation.
+- **Hosting and cost** — self-host (Dokploy), Fly.io, the PocketHost data tier,
+  and the single-binary shape that keeps idle cost near zero.
 
-- [subject area 1]
-- [subject area 2]
-
-Out of scope: general language/framework/runtime knowledge, and anything not specific
-to how *this* project behaves.
+Out of scope: general language/framework/runtime knowledge, and anything not
+specific to how *this* project behaves.
 
 ## Purpose
 
-Funnel stages 2–3 (see *Document Funnel* in `AGENTS.md`). The KB is the authoritative
-source for project semantics, architecture decisions, data models, and research
-findings. PRDs and code reference KB entries via `[[wikilinks]]`.
+Funnel stages 2–3 (see *Document Funnel* in `AGENTS.md`). The KB is the
+authoritative source for project semantics, architecture decisions, data models,
+and research findings. PRDs and code reference KB entries via `[[wikilinks]]`.
+
+For this repo the KB exists so four questions stay answerable without re-reading
+a PRD or a host's documentation: **which host renders what**, **who the caller
+is**, **what a deployment costs**, and **which gate proves it**.
 
 **Two layers, one direction:**
 
@@ -181,8 +187,8 @@ validation, off-taxonomy tags, stale content (>90 days), contradictions,
 
 ## Tag Taxonomy
 
-> Replace with this project's tags. Only tags in this table may be used. To add a tag,
-> add the row **first**, then use it.
+Only tags in this table may be used. To add a tag, add the row **first**, then use
+it.
 
 | Tag | Meaning |
 |-----|---------|
@@ -191,11 +197,15 @@ validation, off-taxonomy tags, stale content (>90 days), contradictions,
 | `decision` | Recorded choice + rationale |
 | `integration` | External services and contracts |
 | `ops` | Deployment, CI, runtime concerns |
+| `genui` | Generated-UI payloads, renderers, per-host rendering |
+| `identity` | Authentication, authorization, RBAC, account binding |
+| `hosting` | Platforms a deployment runs on, and what each will accept |
+| `cost` | Published prices and the cost shape of a deployment |
 
 ## Conventions
 
-- Ephemeral state goes in `../scratchpads/`, never here
-- Nothing tracked may cite a `scratchpads/` path as evidence
+- Ephemeral state belongs in funnel stage 1, never here
+- Nothing tracked may cite a stage-1 path as evidence
 - Confirm before mass-updating 10+ pages
 - Rotate `log.md` past 500 entries
 - Keep pages scannable — under 30 seconds to read

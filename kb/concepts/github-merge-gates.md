@@ -1,7 +1,7 @@
 ---
 title: GitHub Merge Gates
 created: 2026-10-14
-updated: 2026-10-14
+updated: 2026-12-10
 type: concept
 tags: [ops, integration]
 sources: [raw/articles/quality-controls-audit-dossier.md]
@@ -10,9 +10,12 @@ confidence: high
 
 # GitHub Merge Gates
 
-Platform-level controls on `main`. Free on public repos regardless of plan;
-verified absent here (`/protection` → 404 "Branch not protected", `/rulesets` →
-`[]`) while 13/13 merged PRs had zero reviews. ^[raw/articles/quality-controls-audit-dossier.md]
+Platform-level controls on `main`, free on public repos regardless of plan. They
+were absent at the 2026-10-14 audit (`/protection` → 404 "Branch not protected",
+`/rulesets` → `[]`, 13/13 merged PRs with zero reviews). A `qc-main-gate` ruleset
+has since been created with an empty bypass list, so the gates below are enforced
+rather than aspirational (`docs/06-quality-controls.md`).
+^[raw/articles/quality-controls-audit-dossier.md]
 
 ## What a solo repo can actually enforce
 

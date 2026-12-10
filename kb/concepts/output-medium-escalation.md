@@ -1,7 +1,7 @@
 ---
 title: Output-medium escalation
 created: 2026-10-03
-updated: 2026-10-03
+updated: 2026-12-10
 type: concept
 tags: [decision, ops]
 sources: [raw/articles/karpathy-output-medium-escalation.md]
@@ -103,6 +103,8 @@ goal-verified. Simple production earns the right to a rich, throwaway explanatio
 
 ## Related
 
+- [[karpathy-coding-guidelines]] — principles 1–4, the production half this page's
+  escalation depends on.
 - [[agent-code-graph-search]] — deterministic extraction is the same code-first move as
   render → parse: a program, not the model, produces the artifact agents consume.
 - [[codegraph]] — the implementation adopted in this repo for the code-graph half.

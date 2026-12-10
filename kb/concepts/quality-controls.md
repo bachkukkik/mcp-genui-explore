@@ -1,7 +1,7 @@
 ---
 title: Quality Controls
 created: 2026-10-14
-updated: 2026-10-14
+updated: 2026-12-10
 type: concept
 tags: [ops, decision]
 sources: [raw/articles/quality-controls-audit-dossier.md]
@@ -16,21 +16,29 @@ settings). The doctrine target, set by the maintainer, is that the large majorit
 of quality control is codified rules — test tiers, workflow-hygiene greps, PR-lint
 checks — with human/agent judgment reserved for the residue.
 
-## Codified gates (existing)
+## Codified gates (as of 2026-12-10)
 
-Three test tiers ([[qc-test-tiers]]) plus a secret-scan job (tracked credential
-files, hardcoded assignments, `.credentials/` ignore probe) and a doctrine job
-(harness symlinks resolve; funnel tracked; no secret values under `kb/`). CI runs
+Three test tiers ([[qc-test-tiers]]), a `qc-gate` job that reads every tier's
+result and fails unless all are `success`, a `zizmor` job that fails on
+findings, a secret-scan job (tracked credential files, hardcoded assignments,
+`.credentials/` ignore probe) and a doctrine job (harness symlinks resolve;
+funnel tracked; no secret values under `kb/`). Advisory governance files ship
+alongside: PR template, Dependabot, SECURITY.md, self-owning CODEOWNERS. CI runs
 on `pull_request` + `push` to main.
 
-## Gaps (verified 2026-10-14)
+## Gaps (audited 2026-10-14 — closed since)
 
-- Zero reviews across 13/13 merged PRs; no branch protection or rulesets — any
-  push to `main` bypasses every gate ([[github-merge-gates]]).
-- Workflows inherit default token scope (no top-level `permissions:`) and pin
-  actions by mutable tag ([[actions-hardening]]).
+- Zero reviews across 13/13 merged PRs; no branch protection or rulesets, so
+  any push to `main` bypassed every gate ([[github-merge-gates]]). A
+  `qc-main-gate` ruleset now requires a PR plus the QC gate check, with an
+  empty bypass list.
+- Workflows inherited the default token scope (no top-level `permissions:`) and
+  pinned actions by mutable tag ([[actions-hardening]]). Both workflows now
+  carry `permissions: {}` and SHA-pinned `uses:`.
 - No dependency scanning, Dependabot, SECURITY.md, CODEOWNERS, PR template,
-  zizmor, CodeQL, or lint entry point ([[scanning-without-advanced-security]]).
+  zizmor or lint entry point ([[scanning-without-advanced-security]]). All
+  shipped in PR #15, the governance files labelled advisory. CodeQL remains the
+  one control not adopted.
 
 ## Industry norm (14-repo peer survey)
 

@@ -1,7 +1,7 @@
 ---
 title: Karpathy coding guidelines
 created: 2026-10-03
-updated: 2026-10-03
+updated: 2026-12-10
 type: concept
 tags: [decision, ops]
 sources: [raw/articles/karpathy-guidelines-skill.md]
@@ -19,13 +19,14 @@ speculative), **Surgical Changes** (touch only what the request requires), and
 
 ## Relation to the output-medium doctrine
 
-The [[output-medium-escalation]] doctrine extends these four with two more principles:
-output-medium escalation itself (consume the richest useful rung — prose → controlled
-English → diagram → HTML → video) and discardable artifacts (large custom artifacts
-built in `scratchpads/`, never cited). All six are cited together as "the Karpathy
-principles" in this repo's doctrine; the first four are carried by the vendored
-`karpathy-guidelines` skill (`.agents/skills/root-cause` sits alongside it as the
-evidence gate), the last two by `AGENTS.md` §7.
+The [[output-medium-escalation]] doctrine extends these four with two more
+principles: output-medium escalation itself (consume the richest useful rung —
+prose → controlled English → diagram → HTML → video) and discardable artifacts
+(large custom artifacts built in the stage-1 area, never cited). All six are
+cited together as "the Karpathy principles" in this repo's doctrine; the first
+four are carried by the vendored `karpathy-guidelines` skill
+(`.agents/skills/root-cause` sits alongside it as the evidence gate), the last
+two by `AGENTS.md` §7.
 
 ## Repo bindings
 

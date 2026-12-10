@@ -1,4 +1,4 @@
-# Agent Instructions — [Project Name]
+# Agent Instructions — mcp-genui-explorer
 
 > **This file is the single source of agent instructions for every harness.**
 > `CLAUDE.md` and `.github/copilot-instructions.md` are **symlinks** to this
@@ -8,7 +8,8 @@
 
 ## What This Is
 
-[One-line description of the project. Stack, purpose, deployment context.]
+One Go binary with embedded PocketBase serves an MCP + A2UI generative-UI app
+to claude.ai, Open WebUI, Slack and its own web UI. Self-host (Dokploy), Fly.io.
 
 ## Read First
 
@@ -140,23 +141,8 @@ capability manually — a missing tool never waives the rule.
 | KB synthesis (funnel stage 3) | `/llm-wiki ./kb/` (native skill) | invoke `llm-wiki` skill on `./kb/` | invoke `llm-wiki` skill on `./kb/` | inline `.agents/skills/llm-wiki/SKILL.md`, apply its workflow to `./kb/` by hand |
 | Issue tracking (funnel stage 7) | `gh issue create` / `gh issue comment` | same | same | same |
 
-**Two symlink families, both pointing at one canonical source.**
-
-Instruction entry points — every one resolves to `AGENTS.md`:
-
-```
-CLAUDE.md                        -> AGENTS.md
-.github/copilot-instructions.md  -> ../AGENTS.md
-```
-
-Skill/plugin roots — `.agents/` is canonical, harness dirs point into it:
-
-```
-.agents/skills/                  # canonical, tracked
-.agents/plugins/                 # canonical, tracked
-.claude/skills                   -> ../.agents/skills
-.claude/plugins                  -> ../.agents/plugins
-```
+**Two symlink families, both pointing at one canonical source:** the instruction
+entry points and the skill roots named in the table above.
 
 Adding a harness = two symlinks (`ln -s AGENTS.md <entry-file>` and
 `ln -s ../.agents/skills <vendor-dir>/skills`) plus a row in the table above.
@@ -185,7 +171,7 @@ sequence.
 
 | # | Step | Do | Done when |
 |---|------|----|-----------|
-| D0 | Entry | **Zero:** fill the `[Project Name]` / *(adapt)* placeholders. **Existing:** capture current code + docs into `kb/raw/`, `codegraph sync` | No placeholder left / project in `kb/raw/` |
+| D0 | Entry | **Zero:** fill the template placeholders. **Existing:** capture current code + docs into `kb/raw/`, `codegraph sync` | No placeholder left / project in `kb/raw/` |
 | D1 | Prompt → intent | `/goal` kickoff: triage, then funnel stages 0–4 (`scratchpads/` → `kb/raw/` → `llm-wiki ./kb/` → PRD + SC + verification policy) | SC list with `_Verify:` annotations, each traceable to a `kb/` page |
 | D2 | Gaps | Diff `kb/` ↔ PRD ↔ codebase into `docs/gaps/` (stage 5) | Every gap names its Resolution |
 | D3 | Implement | `opencode-plan-build-orchestrator`: plan → build → verify via subagents (tests per §5) | SC tests green locally |
@@ -251,7 +237,7 @@ this table:
 | `sub2` | Local CI | Run the workflows locally with [`nektos/act`](https://github.com/nektos/act) — `-j unit`, `-j integration`, `-j secret-scan`, `-j doctrine`; E2E runs directly, not under act (see §6) | those four jobs green + `bash tests/run.sh --with-e2e` green |
 | `sub3` | PR + CI monitor | Open the PR with full context in the body; watch remote CI to completion | Remote CI green |
 | `sub4` | Merge + redeploy | Squash-merge green PRs, `git checkout main && git pull`, run the full redeploy cycle | Service healthy from a clean pull |
-| `sub4`/`sub5` (UAT) | UAT variant | As the UAT blocks above | UAT, then production, healthy from a clean pull |
+| `sub4`/`sub5` (UAT) | UAT variant | `sub4`: squash-merge green PRs into `uat`, pull, redeploy the UAT stack. `sub5`: one PR `uat` → `main`, CI green, squash-merge, pull, redeploy production | UAT, then production, healthy from a clean pull |
 
 Report each step's *Done when* before the next; a surfacing problem re-enters D1
 triage first.
@@ -337,8 +323,9 @@ and tracked; `.claude` symlinks into it.
 ## Development Commands
 
 ```bash
-docker compose up -d           # start services     (adapt)
-bash tests/run.sh              # unit + integration
+docker compose up -d           # app on :8090 (genui)
+go test ./...                  # in app/ (Go unit tier)
+bash tests/run.sh              # unit + Go + integration
 bash tests/run.sh --with-e2e   # + the container tier
 act push -j unit               # one -j per invocation; repeat per job
 ```

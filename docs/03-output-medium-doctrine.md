@@ -97,11 +97,11 @@ bash tests/run.sh
 
 # The cap guard's number. Characters, not bytes — see AC-CTX-001.
 LC_ALL=C.UTF-8 wc -m AGENTS.md
-# -> 19477 AGENTS.md
+# -> 19337 AGENTS.md
 
 # The standing-order anchor the tripwire keys on
 grep -n '^### 7\. Output-Medium Escalation' AGENTS.md
-# -> 323:### 7. Output-Medium Escalation
+# -> 309:### 7. Output-Medium Escalation
 
 # The raw source integrity: body sha256 must equal the frontmatter value
 python3 - <<'PY'
@@ -120,7 +120,7 @@ bash tests/run.sh --with-e2e
 ```
 
 Expected: `56 passed`; `RESULT: PASSED` with the e2e tier skipped by default;
-`19477`; the heading line; the hash matching the frontmatter `sha256`.
+`19337`; the heading line; the hash matching the frontmatter `sha256`.
 
 ## What Works
 
@@ -137,7 +137,7 @@ Expected: `56 passed`; `RESULT: PASSED` with the e2e tier skipped by default;
 - `AGENTS.md` carries the `### 7. Output-Medium Escalation` standing order, and
   its body names all five rungs, the `render → parse` rule, the `discardable`
   rule and the `(funnel rule 6)` pointer — AC-OM-001 passes.
-- `AGENTS.md` is 19,477 characters against the 20,000-character cap (523
+- `AGENTS.md` is 19,337 characters against the 20,000-character cap (663
   characters of headroom), so the added order does not truncate the file —
   AC-CTX-001 passes.
 - The raw source body's sha256 (`21961aa8…`) equals its frontmatter `sha256`, so
@@ -172,7 +172,7 @@ Expected: `56 passed`; `RESULT: PASSED` with the e2e tier skipped by default;
 ## Verdict
 
 **works** — The doctrine verifies end to end across all three layers it spans:
-the §7 standing order ships inside the 20,000-character cap with a 523-char
+the §7 standing order ships inside the 20,000-character cap with a 663-char
 headroom above the AC-CTX-003 floor, the raw sources' sha256 round-trips match,
 the concept page is indexed at `confidence: high` with every principle grounded
 in a raw ingest, the unit tripwires (AC-OM-001/002/003, AC-CTX-001/002/003) are

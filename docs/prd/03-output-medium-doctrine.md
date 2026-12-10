@@ -96,7 +96,7 @@ No PR merges with a red test. The `AC-CTX-001` tripwire is the cap guard;
   appending it as Standing Order 7; existing cross-references (`§5`, `§6`,
   `§Security`) must keep resolving after the edit.
 - [ASSUMPTION] The cap margin after adding the order stays positive (measured
-  headroom is 581 chars on the current `AGENTS.md`, above the 500-char
+  headroom is 663 chars on the current `AGENTS.md`, above the 500-char
   AC-CTX-003 floor).
 
 ## Confidence

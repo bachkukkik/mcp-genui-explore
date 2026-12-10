@@ -10,6 +10,8 @@ services:
     environment:
       # Name only — the value comes from the untracked .env / deployment env.
       MCP_BEARER_TOKEN: ${MCP_BEARER_TOKEN:-}
+      # Dev-only opt-in: run /mcp without a bearer token (for connector tests).
+      GENUI_DEV_NOAUTH: ${GENUI_DEV_NOAUTH:-}
     volumes:
       - pb_data:/pb_data
     # The image is scratch: the binary probes its own /health.

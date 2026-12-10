@@ -232,6 +232,18 @@ def ac_gen_013_auth():
     status, _, _ = http("/mcp", token="wrong-token", payload={"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
     check("AC-GEN-013", status == 401, f"/mcp with a bad token -> {status}")
 
+    # `?key=` fallback: hosts that cannot set headers (claude.ai connectors).
+    status, _, _ = http(
+        f"/mcp?key={TOKEN}", token=None,
+        payload={"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
+    )
+    check("AC-GEN-013", status == 200, f"POST /mcp?key=<token> -> {status}")
+    status, _, _ = http(
+        "/mcp?key=wrong", token=None,
+        payload={"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
+    )
+    check("AC-GEN-013", status == 401, f"POST /mcp?key=wrong -> {status}")
+
     status, body, _ = http("/api/genui/card", token=None)
     check("AC-GEN-013", status == 401, f"GET /api/genui/card without a token -> {status} {body!r}")
     status, _, _ = http("/api/genui/card", token="wrong-token")

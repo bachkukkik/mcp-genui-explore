@@ -107,7 +107,9 @@ carries it, and the file exists unless this line says otherwise.
   container — the claim is about the wire, so it is a wire test.
 
 - **AC-GEN-013** — A call with no PocketBase session, or a bad one, is rejected
-  before any A2UI is generated.
+  before any A2UI is generated. The static bearer token may also arrive as the
+  `?key=` query parameter when no Authorization header is sent (claude.ai
+  custom connectors cannot set headers; an empty `key` never matches).
   _Verify:_ `tests/e2e/genui_e2e.py` (AC-GEN-013).
 
 - **AC-GEN-014** — The A2UI fixture validates against A2UI v1.0 and the

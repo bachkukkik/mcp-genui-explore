@@ -368,8 +368,11 @@ func (s *store) apply(args map[string]any) (int, error) {
 }
 
 // guard is the AC-GEN-013 gate: a static bearer token compared in constant
-// time. PocketBase user tokens are the phase-2 replacement; a claude.ai custom
-// connector needs either OAuth or GENUI_DEV_NOAUTH=1 (known gap).
+// time, accepted from the Authorization header or, absent that, the `?key=`
+// query parameter (claude.ai custom connectors send no headers; query secrets
+// can land in proxy logs — a dev/exploration trade-off). PocketBase user
+// tokens are the phase-2 replacement; a claude.ai custom connector needs
+// either this fallback or GENUI_DEV_NOAUTH=1 (known gap).
 type guard struct {
 	token string
 }
@@ -391,6 +394,14 @@ func (g *guard) authorized(r *http.Request) bool {
 	}
 	const prefix = "Bearer "
 	header := r.Header.Get("Authorization")
+	if header == "" {
+		// No header: fall back to `?key=` for hosts that cannot set one.
+		key := r.URL.Query().Get("key")
+		if key == "" {
+			return false
+		}
+		return subtle.ConstantTimeCompare([]byte(key), []byte(g.token)) == 1
+	}
 	if !strings.HasPrefix(header, prefix) {
 		return false
 	}

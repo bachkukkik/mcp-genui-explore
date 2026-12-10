@@ -207,6 +207,18 @@ def ac_gen_012_surface():
         f"mime={embedded['mimeType']}",
     )
 
+    # claude.ai forwards no resource item: it flattens it into text, so the
+    # structured copy is the shape its app frame can still read.
+    structured = result.get("structuredContent", {}).get("a2ui", [])
+    check(
+        "AC-GEN-012",
+        isinstance(structured, list)
+        and len(structured) == 3
+        and any("createSurface" in message for message in structured)
+        and any("updateComponents" in message for message in structured),
+        f"tools/call show_genui_card structuredContent.a2ui -> {len(structured)} messages",
+    )
+
     before = next(
         message["updateDataModel"]["value"]
         for message in messages
@@ -218,6 +230,17 @@ def ac_gen_012_surface():
         "AC-GEN-012",
         patch["path"] == "/count" and patch["value"] == before + 2,
         f"tools/call genui_action -> {patch['path']}={patch['value']} (was {before})",
+    )
+
+    structured_update = update.get("structuredContent", {}).get("a2ui", [])
+    check(
+        "AC-GEN-012",
+        isinstance(structured_update, list)
+        and len(structured_update) == 1
+        and structured_update[0].get("updateDataModel", {}).get("path") == patch["path"]
+        and structured_update[0]["updateDataModel"].get("value") == patch["value"],
+        f"tools/call genui_action structuredContent.a2ui -> {len(structured_update)} "
+        f"message(s)",
     )
 
 

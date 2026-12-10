@@ -67,21 +67,50 @@ function paint() {
   render(html`<a2ui-surface .surface=${surface}></a2ui-surface>`, root);
 }
 
+// claude.ai flattens an EmbeddedResource into a text item: the payload arrives
+// as "[Resource from <server> at <uri>] <json>" with the resource item removed.
+const RESOURCE_PREFIX = /^\[Resource from .*? at a2ui:\/\/[^\]\s]*\]\s*/;
+
+function parseJsonArray(text: unknown): any[] {
+  if (typeof text !== 'string') return [];
+  try {
+    const parsed = JSON.parse(text);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function looksLikeA2UI(messages: any[]): boolean {
+  return (
+    messages.length > 0 &&
+    messages.every((message) => message && typeof message === 'object' && 'version' in message)
+  );
+}
+
 /** Pull A2UI messages out of a CallToolResult or our HTTP envelope. */
 function messagesFrom(payload: any): any[] {
   if (!payload) return [];
   if (Array.isArray(payload)) return payload;
   if (Array.isArray(payload.messages)) return payload.messages;
-  const out: any[] = [];
+  // structuredContent is the only shape claude.ai forwards unflattened.
+  if (Array.isArray(payload.structuredContent?.a2ui)) {
+    return payload.structuredContent.a2ui;
+  }
+  // An intact resource item: Open WebUI forwards it as-is.
   for (const item of payload.content ?? []) {
     if (item?.type === 'resource' && item?.resource?.mimeType === A2UI_MIME) {
-      out.push(...JSON.parse(item.resource.text));
+      const messages = parseJsonArray(item.resource.text);
+      if (messages.length > 0) return messages;
     }
   }
-  if (Array.isArray(payload.structuredContent?.a2ui)) {
-    out.push(...payload.structuredContent.a2ui);
+  // The flattened text item: strip the host's prefix, then parse.
+  for (const item of payload.content ?? []) {
+    if (item?.type !== 'text' || typeof item.text !== 'string') continue;
+    const messages = parseJsonArray(item.text.replace(RESOURCE_PREFIX, ''));
+    if (looksLikeA2UI(messages)) return messages;
   }
-  return out;
+  return [];
 }
 
 async function ingest(payload: any) {

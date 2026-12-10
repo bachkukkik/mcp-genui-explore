@@ -208,18 +208,11 @@ func newMCPServer(store *store, page string) *mcp.Server {
 		if err != nil {
 			return nil, fmt.Errorf("read state: %w", err)
 		}
-		payload, err := genui.Marshal(genui.Card(count))
-		if err != nil {
-			return nil, err
-		}
-		return &mcp.CallToolResult{Content: []mcp.Content{
-			&mcp.TextContent{Text: fmt.Sprintf("GenUI card opened at count %d.", count)},
-			&mcp.EmbeddedResource{Resource: &mcp.ResourceContents{
-				URI:      cardResourceURI,
-				MIMEType: genui.A2UIMIME,
-				Text:     string(payload),
-			}},
-		}}, nil
+		return a2uiResult(
+			fmt.Sprintf("GenUI card opened at count %d.", count),
+			cardResourceURI,
+			genui.Card(count),
+		)
 	})
 
 	server.AddTool(&mcp.Tool{
@@ -251,18 +244,11 @@ func newMCPServer(store *store, page string) *mcp.Server {
 		if err != nil {
 			return nil, fmt.Errorf("write state: %w", err)
 		}
-		payload, err := genui.Marshal(genui.CountUpdate(count))
-		if err != nil {
-			return nil, err
-		}
-		return &mcp.CallToolResult{Content: []mcp.Content{
-			&mcp.TextContent{Text: fmt.Sprintf("Count is now %d.", count)},
-			&mcp.EmbeddedResource{Resource: &mcp.ResourceContents{
-				URI:      cardDataURI,
-				MIMEType: genui.A2UIMIME,
-				Text:     string(payload),
-			}},
-		}}, nil
+		return a2uiResult(
+			fmt.Sprintf("Count is now %d.", count),
+			cardDataURI,
+			genui.CountUpdate(count),
+		)
 	})
 
 	server.AddResource(&mcp.Resource{
@@ -280,6 +266,29 @@ func newMCPServer(store *store, page string) *mcp.Server {
 	})
 
 	return server
+}
+
+// a2uiResult carries one A2UI payload in every shape a host may forward: a
+// text summary, the embedded resource (Open WebUI forwards it intact) and
+// structuredContent (claude.ai flattens resources into a text item, so this is
+// the only shape it keeps machine-readable). No OutputSchema: the untyped
+// handler means the SDK neither derives nor validates one.
+func a2uiResult(summary, uri string, messages []any) (*mcp.CallToolResult, error) {
+	payload, err := genui.Marshal(messages)
+	if err != nil {
+		return nil, err
+	}
+	return &mcp.CallToolResult{
+		Content: []mcp.Content{
+			&mcp.TextContent{Text: summary},
+			&mcp.EmbeddedResource{Resource: &mcp.ResourceContents{
+				URI:      uri,
+				MIMEType: genui.A2UIMIME,
+				Text:     string(payload),
+			}},
+		},
+		StructuredContent: map[string]any{"a2ui": messages},
+	}, nil
 }
 
 // appMeta is the MCP Apps tool annotation. `ui/resourceUri` is the legacy key;

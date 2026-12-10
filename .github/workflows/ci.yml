@@ -36,11 +36,11 @@ jobs:
           python-version: "3.12"
       - run: pip install --no-cache-dir -r tests/requirements.txt
       - run: python3 -m pytest tests/unit -v
-      - name: Go core tests (AC-GEN-011)
+      - name: Go tests (AC-GEN-011, AC-GEN-017 signing)
         run: |
           set -euo pipefail
           docker run --rm -v "$PWD:/src" -w /src/app \
-            golang:1.27-alpine go test ./genui
+            golang:1.27-alpine go test ./...
       - name: Machine gates
         run: |
           set -euo pipefail
@@ -83,9 +83,10 @@ jobs:
         with:
           persist-credentials: false
 
-      # Builds the image, runs one container on :18090 with a token, drives real
-      # JSON-RPC, measures image size and idle RSS, then removes the container.
-      - name: Container E2E (AC-GEN-012, 013, 101, 102)
+      # Builds the image, runs one container on :18090 with a token and a test
+      # Slack signing secret, drives real JSON-RPC and signed Slack requests,
+      # measures image size and idle RSS, then removes the container.
+      - name: Container E2E (AC-GEN-012, 013, 017, 101, 102)
         run: python3 tests/e2e/genui_e2e.py
 
       - name: Container logs on failure

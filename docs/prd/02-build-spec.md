@@ -37,7 +37,7 @@ supported, so the app binary never runs there.
 | S1 | MCP server | claude.ai, Open WebUI, any MCP client | streamable HTTP at `/mcp` (`modelcontextprotocol/go-sdk` `StreamableHTTPHandler`) | a tool returning A2UI plus a `ui://` app resource |
 | S2 | claude.ai custom connector | claude.ai web + desktop | the S1 server | MCP App, inline and side panel (`fullscreen`) |
 | S3 | Open WebUI MCP App | Open WebUI >= 0.13 | the S1 server | MCP App, inline only |
-| S4 | Slack app | a Slack workspace | Slack Events + interactivity endpoint | Block Kit, translated from A2UI |
+| S4 | Slack app | a Slack workspace | slash command + interactivity endpoint, signed requests only | Block Kit, translated from A2UI |
 | S5 | Own web UI | our container | `GET /` + PocketBase auth | the same A2UI renderer bundle as S1 |
 
 S1 is the only server. S2 and S3 consume it unchanged; S5 mounts the same
@@ -88,9 +88,9 @@ image.
 
 ## Success criteria
 
-AC-GEN-010..013, AC-GEN-101 and AC-GEN-102 are written and green in the
-vertical slice; the rest are still planned. Each AC names the test file that
-carries it, and the file exists unless this line says otherwise.
+AC-GEN-010..013, AC-GEN-017, AC-GEN-101 and AC-GEN-102 are written and green
+in the vertical slice; the rest are still planned. Each AC names the test file
+that carries it, and the file exists unless this line says otherwise.
 
 - **AC-GEN-010** — `fly.toml` pins `shared-cpu-1x` with 256 MB of memory and
   sets auto-stop with no always-on machine.
@@ -136,8 +136,15 @@ carries it, and the file exists unless this line says otherwise.
   _Verify:_ manual, recorded in a `docs/NN-*.md` doc.
 
 - **AC-GEN-017** — Slack shows the Block Kit message and a button click
-  round-trips through the interactivity endpoint.
-  _Verify:_ manual, recorded in a `docs/NN-*.md` doc.
+  round-trips through the interactivity endpoint. No bot token: both endpoints
+  verify the `v0` request signature (5-minute window) and answer 503 when
+  `SLACK_SIGNING_SECRET` is unset.
+  _Verify:_ `app/slack_test.go` (AC-GEN-017) pins the HMAC vector and the
+  reply; `tests/e2e/genui_e2e.py` (AC-GEN-017) signs a slash command and a
+  block action against the local container, asserts the stored count moved and
+  that a non-Slack `response_url` was never called; plus the manual screenshot
+  of the rendered message in a real workspace, recorded in a `docs/NN-*.md`
+  doc.
 
 ## Test mapping
 
@@ -153,7 +160,9 @@ carries it, and the file exists unless this line says otherwise.
 | Remote data mode against PocketHost (phase 2) | `tests/integration/test_pockethost_data_mode.py` | AC-GEN-201 |
 | claude.ai inline + side panel render | manual, `docs/NN-*.md` | AC-GEN-015 |
 | Open WebUI inline render + click round-trip | manual, `docs/NN-*.md` | AC-GEN-016 |
-| Slack Block Kit message + button round-trip | manual, `docs/NN-*.md` | AC-GEN-017 |
+| Slack `v0` signature verify + Block Kit reply | `app/slack_test.go` | AC-GEN-017 |
+| Slack signed command + button round-trip | `tests/e2e/genui_e2e.py` | AC-GEN-017 |
+| Slack message rendered in a real workspace | manual screenshot, `docs/NN-*.md` | AC-GEN-017 |
 
 The hundreds digit encodes the tier — `0NN` unit, `1NN` e2e, `2NN` integration
 (AGENTS.md §5). Host renders are manual by nature: no CI runner has a claude.ai
@@ -191,9 +200,10 @@ targets, and Slack is unverified.
 
 ## CI/CD Gate
 
-AC-GEN-010 and the Go half of AC-GEN-011 join the **unit** job
-(`tests/run.sh` runs `go test ./genui` beside pytest), AC-GEN-012, AC-GEN-013,
-AC-GEN-101 and AC-GEN-102 the **e2e** job, AC-GEN-201 the **integration** job
-(`.github/workflows/ci.yml`). The three manual ACs are evidence, not gates:
-they land as a `docs/NN-*.md` verdict and the row in `docs/README.md` before
-the surface is called working. No PR merges with a red check.
+AC-GEN-010 and the Go half of AC-GEN-011 and AC-GEN-017 join the **unit** job
+(`tests/run.sh` runs `go test ./...` beside pytest), AC-GEN-012, AC-GEN-013,
+AC-GEN-017's wire half, AC-GEN-101 and AC-GEN-102 the **e2e** job, AC-GEN-201
+the **integration** job (`.github/workflows/ci.yml`). The three manual ACs are
+evidence, not gates: they land as a `docs/NN-*.md` verdict and the row in
+`docs/README.md` before the surface is called working. No PR merges with a red
+check.

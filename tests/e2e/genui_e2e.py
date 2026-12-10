@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""E2E tier — the real container, real JSON-RPC. IDs: AC-GEN-012, 013, 101, 102.
+"""E2E tier — the real container, real JSON-RPC. IDs: AC-GEN-012, 013, 017, 101, 102.
 
 Stdlib only, no bats: the MCP surface is JSON-RPC over HTTP, which a shell
 assertion reads badly. The script builds the image, runs one container on
-:18090 with a token, drives the protocol the way a host would, measures the
-image size and idle RSS, and removes the container on the way out.
+:18090 with a token and a Slack signing secret, drives the protocol the way a
+host would, measures the image size and idle RSS, and removes the container on
+the way out.
 
     python3 tests/e2e/genui_e2e.py              # build + run everything
     python3 tests/e2e/genui_e2e.py --skip-build # reuse GENUI_IMAGE
@@ -13,20 +14,28 @@ image size and idle RSS, and removes the container on the way out.
 Exit 0 only when every check passes.
 """
 import argparse
+import hashlib
+import hmac
 import json
 import os
 import re
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
+from http.server import BaseHTTPRequestHandler, HTTPServer
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 IMAGE = os.environ.get("GENUI_IMAGE", "mcp-genui-explorer:e2e")
 CONTAINER = os.environ.get("GENUI_CONTAINER", "genui-e2e")
 BASE = os.environ.get("GENUI_BASE_URL", "http://127.0.0.1:18090")
 TOKEN = "e2e-token"
+# Test-only signing secret: the container gets it by name, the test signs with
+# the same value. Never a real Slack secret — CI has no workspace anyway.
+SLACK_SECRET = "e2e-signing-secret"
 A2UI_MIME = "application/a2ui+json"
 APP_MIME = "text/html;profile=mcp-app"
 APP_URI = "ui://genui/card"
@@ -89,11 +98,14 @@ def build():
     )
 
 
-def start():
+def start(extra_env=()):
     subprocess.run(["docker", "rm", "-f", CONTAINER], capture_output=True)
+    env = ["-e", f"MCP_BEARER_TOKEN={TOKEN}"]
+    for item in extra_env:
+        env += ["-e", item]
     run(
         "docker", "run", "-d", "--name", CONTAINER,
-        "-p", "18090:8090", "-e", f"MCP_BEARER_TOKEN={TOKEN}", IMAGE,
+        "-p", "18090:8090", *env, IMAGE,
     )
     deadline = time.time() + 60
     while time.time() < deadline:
@@ -286,6 +298,127 @@ def ac_gen_013_auth():
     )
 
 
+def post_form(path, body, headers=None):
+    """POST a form-encoded body — Slack's shape — and keep the raw reply."""
+    request = urllib.request.Request(BASE + path, data=body, method="POST")
+    request.add_header("content-type", "application/x-www-form-urlencoded")
+    for key, value in (headers or {}).items():
+        request.add_header(key, value)
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            return response.status, response.read()
+    except urllib.error.HTTPError as error:
+        return error.code, error.read()
+
+
+def slack_headers(body, secret=SLACK_SECRET, timestamp=None):
+    """Sign one request the way Slack does: v0 over the timestamp and body."""
+    stamp = str(timestamp if timestamp is not None else int(time.time()))
+    base = f"v0:{stamp}:".encode() + body
+    signature = "v0=" + hmac.new(secret.encode(), base, hashlib.sha256).hexdigest()
+    return {"X-Slack-Request-Timestamp": stamp, "X-Slack-Signature": signature}
+
+
+def current_count():
+    status, body, _ = http("/api/genui/card", token=TOKEN)
+    assert status == 200, f"/api/genui/card -> {status} {body[:200]!r}"
+    messages = json.loads(body)["messages"]
+    return next(
+        message["updateDataModel"]["value"]
+        for message in messages
+        if message.get("updateDataModel", {}).get("path") == "/"
+    )["count"]
+
+
+class Recorder(BaseHTTPRequestHandler):
+    """Local hook target: proves the SSRF guard dialled nothing."""
+
+    hits = []
+
+    def do_POST(self):  # noqa: N802 — the stdlib hands us this name
+        Recorder.hits.append(self.path)
+        self.send_response(200)
+        self.end_headers()
+
+    def log_message(self, *args):
+        pass
+
+
+def ac_gen_017_slack():
+    """AC-GEN-017: a signed slash command renders the card, a signed block
+    action moves the count, and a non-Slack response_url is never called."""
+    body = b"command=%2Fgenui&text=show&user_id=U1"
+    status, reply = post_form("/slack/commands", body, slack_headers(body))
+    document = json.loads(reply) if status == 200 else {}
+    blocks = json.dumps(document.get("blocks", []))
+    check(
+        "AC-GEN-017",
+        status == 200
+        and document.get("response_type") == "in_channel"
+        and "GenUI Explorer" in blocks
+        and document.get("text"),
+        f"POST /slack/commands signed -> {status}, "
+        f"response_type={document.get('response_type')}, "
+        f"{len(document.get('blocks', []))} blocks, "
+        f"text={document.get('text')!r}",
+    )
+
+    status, _ = post_form("/slack/commands", body)
+    check("AC-GEN-017", status == 401, f"POST /slack/commands unsigned -> {status}")
+
+    stale = slack_headers(body, timestamp=int(time.time()) - 10 * 60)
+    status, _ = post_form("/slack/commands", body, stale)
+    check(
+        "AC-GEN-017",
+        status == 401,
+        f"POST /slack/commands with a 10-minute-old timestamp -> {status}",
+    )
+
+    before = current_count()
+    listener = HTTPServer(("127.0.0.1", 0), Recorder)
+    threading.Thread(target=listener.serve_forever, daemon=True).start()
+    port = listener.server_address[1]
+    payload = json.dumps(
+        {
+            "type": "block_actions",
+            "trigger_id": "e2e-trigger",
+            "response_url": f"https://127.0.0.1:{port}/hook",
+            "actions": [
+                {"action_id": "genui_action", "value": json.dumps({"op": "increment", "step": 1})}
+            ],
+        }
+    )
+    action_body = urllib.parse.urlencode({"payload": payload}).encode()
+    status, reply = post_form("/slack/interactions", action_body, slack_headers(action_body))
+    after = current_count()
+    time.sleep(0.5)
+    listener.shutdown()
+    check(
+        "AC-GEN-017",
+        status == 200 and reply == b"",
+        f"POST /slack/interactions signed -> {status}, ack body={reply!r}",
+    )
+    check(
+        "AC-GEN-017",
+        after == before + 1,
+        f"counter {before} -> {after} after the button action",
+    )
+    check(
+        "AC-GEN-017",
+        Recorder.hits == [],
+        f"outbound POSTs to the non-Slack response_url -> {len(Recorder.hits)}",
+    )
+
+    # No secret means no Slack: the surface refuses rather than trusts.
+    start()
+    status, reply = post_form("/slack/commands", body, slack_headers(body))
+    check(
+        "AC-GEN-017",
+        status == 503 and b"slack not configured" in reply,
+        f"POST /slack/commands with no SLACK_SIGNING_SECRET -> {status} {reply!r}",
+    )
+
+
 def ac_gen_102_idle():
     print(f"==> idling {IDLE_SECONDS}s for the RSS measurement")
     time.sleep(IDLE_SECONDS)
@@ -316,10 +449,11 @@ def main():
     try:
         if not args.skip_build:
             build()
-        start()
+        start([f"SLACK_SIGNING_SECRET={SLACK_SECRET}"])
         ac_gen_101_image()
         ac_gen_012_surface()
         ac_gen_013_auth()
+        ac_gen_017_slack()
         if not args.skip_rss:
             ac_gen_102_idle()
         else:

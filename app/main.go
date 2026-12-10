@@ -184,6 +184,13 @@ func registerRoutes(se *core.ServeEvent) error {
 		return re.JSON(http.StatusOK, map[string]any{"messages": genui.CountUpdate(count)})
 	})
 
+	// S4 Slack. Deliberately outside the bearer guard: Slack authenticates
+	// with its own request signature, and a bearer token would be a second
+	// secret with nothing to guard on these two paths.
+	slackAPI := newSlack(store)
+	se.Router.POST("/slack/commands", slackAPI.command)
+	se.Router.POST("/slack/interactions", slackAPI.interactions)
+
 	return nil
 }
 

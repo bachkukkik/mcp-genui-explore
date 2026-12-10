@@ -12,6 +12,9 @@ services:
       MCP_BEARER_TOKEN: ${MCP_BEARER_TOKEN:-}
       # Dev-only opt-in: run /mcp without a bearer token (for connector tests).
       GENUI_DEV_NOAUTH: ${GENUI_DEV_NOAUTH:-}
+      # S4 Slack request signing. Unset means /slack/* answers 503; there is
+      # no bot token to configure, so this is the whole Slack surface.
+      SLACK_SIGNING_SECRET: ${SLACK_SIGNING_SECRET:-}
     volumes:
       - pb_data:/pb_data
     # The image is scratch: the binary probes its own /health.

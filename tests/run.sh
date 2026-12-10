@@ -24,14 +24,15 @@ echo "==> Tier 1/3: unit"
 python3 -m pytest tests/unit -v || fail=1
 
 echo
-echo "==> Tier 1b: Go core (AC-GEN-011)"
+echo "==> Tier 1b: Go (AC-GEN-011, AC-GEN-017 signing)"
 if ! command -v docker >/dev/null 2>&1; then
-  echo "SKIPPED (docker not available — run 'go test ./genui' inside app/)"
+  echo "SKIPPED (docker not available — run 'go test ./...' inside app/)"
 else
   # The portable core is Go; its fixtures are shared with the Python tier.
+  # ./... rather than ./genui so the Slack signing tests (AC-GEN-017) run too.
   docker run --rm -u "$(id -u):$(id -g)" -v "$ROOT:/src" -w /src/app \
     -e GOMODCACHE=/tmp/gomod -e GOCACHE=/tmp/gocache \
-    golang:1.27-alpine go test ./genui || fail=1
+    golang:1.27-alpine go test ./... || fail=1
 fi
 
 echo

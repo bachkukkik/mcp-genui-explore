@@ -1,6 +1,6 @@
 # mcp-genui-explorer — Product Requirements Document
 
-> Version: 0.3.0
+> Version: 0.4.0
 > Date: 2026-12-10
 > Status: **Draft** — exploration charter, not a shipping contract
 > Knowledge Base: `kb/`
@@ -43,6 +43,7 @@ Three sources feed this PRD set. When they conflict, this doctrine resolves:
 | 07 | PR-Agent (optional) | [docs/prd/07-pr-agent-optional.md](docs/prd/07-pr-agent-optional.md) | Accepted |
 | 09 | Char-Per-Line Audit | [docs/prd/09-char-per-line-audit.md](docs/prd/09-char-per-line-audit.md) | Accepted |
 | 10 | File-Size Audit | [docs/prd/10-file-size-audit.md](docs/prd/10-file-size-audit.md) | Accepted |
+| 11 | Role Administration | [docs/prd/11-role-admin.md](docs/prd/11-role-admin.md) | Draft |
 
 ## Verification Policy
 
@@ -77,3 +78,4 @@ encodes the tier, per the table above.
 | 0.2.0 | 2026-09-02 | Test tiers made executable; ID ranges encode the tier. |
 | 0.2.1 | 2026-12-10 | Project identity set to mcp-genui-explorer; PRD 01 (build philosophy) and PRD 02 (build spec) replace the example topic. |
 | 0.3.0 | 2026-12-10 | PRD 08 (identity & RBAC): per-surface identity, the built-in OAuth 2.1 authorization server for MCP hosts, one `authorize()` gate, Slack account binding, and removal of the `?key=` token fallback. |
+| 0.4.0 | 2026-12-10 | PRD 11 (role administration): an admin-only `/admin` console, `/api/admin` JSON API and `set_user_roles` MCP tool, all writing roles through one guarded path. |

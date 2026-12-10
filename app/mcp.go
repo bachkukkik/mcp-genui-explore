@@ -1,4 +1,4 @@
-// The MCP surface (S1): three tools, one resource, and the one authorization
+// The MCP surface (S1): the tools, one resource, and the one authorization
 // call each tool makes before it produces any A2UI. The go-sdk builds a
 // server per HTTP request in stateless mode, so the tool list and the handlers
 // share the request's principal.
@@ -7,7 +7,9 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -90,7 +92,7 @@ func newMCPServer(counter *store, page string, p *principal, ids *identityStore)
 
 	// Admin-only. It stays registered so a direct call gets this handler's
 	// denial rather than "unknown tool"; tools/list hides it per request in
-	// opsListFilter. go-sdk v1.9.1 has no per-session filter, but the
+	// toolsListFilter. go-sdk v1.9.1 has no per-session filter, but the
 	// stateless factory gives us one server per request, which is equivalent.
 	server.AddTool(&mcp.Tool{
 		Name:        "show_ops_card",
@@ -104,6 +106,63 @@ func newMCPServer(counter *store, page string, p *principal, ids *identityStore)
 		}
 		card := genui.OpsCard()
 		return a2uiResult(card, card, opsResourceURI)
+	})
+
+	// Admin-only user administration (PRD 11). It shares applyRoles with the
+	// /admin page and the JSON API, so the lockout guard and the role
+	// vocabulary are one rule on every face.
+	server.AddTool(&mcp.Tool{
+		Name:  "set_user_roles",
+		Title: "Set user roles",
+		Description: "Replace a user's roles (viewer, operator, admin) by email " +
+			"and return a text summary. Requires the admin role.",
+		InputSchema: map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"email": map[string]any{
+					"type": "string", "description": "Email of the user to change.",
+				},
+				"roles": map[string]any{
+					"type":        "array",
+					"items":       map[string]any{"type": "string"},
+					"description": "Roles to grant: viewer, operator, admin.",
+				},
+			},
+			"required": []string{"email", "roles"},
+		},
+	}, func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		if !adminOnly(p) {
+			return denied(subjectUsers, actionManage, roleAdmin), nil
+		}
+		var args struct {
+			Email string   `json:"email"`
+			Roles []string `json:"roles"`
+		}
+		if len(req.Params.Arguments) > 0 {
+			if err := json.Unmarshal(req.Params.Arguments, &args); err != nil {
+				return nil, fmt.Errorf("invalid arguments: %w", err)
+			}
+		}
+		roles, err := parseRoles(args.Roles)
+		if err != nil {
+			return toolError(err.Error()), nil
+		}
+		target, err := ids.userByEmail(strings.TrimSpace(args.Email))
+		if err != nil {
+			return toolError("no user with that email"), nil
+		}
+		updated, err := applyRoles(ids, p.account(), target.ID, roles)
+		if errors.Is(err, errLockout) {
+			return toolError(errLockout.Error()), nil
+		}
+		if err != nil {
+			return nil, fmt.Errorf("set roles: %w", err)
+		}
+		summary := strings.Join(roleStrings(updated.Roles), ", ")
+		if summary == "" {
+			summary = "none"
+		}
+		return textResult(fmt.Sprintf("roles for %s: %s", updated.Email, summary)), nil
 	})
 
 	server.AddResource(&mcp.Resource{
@@ -120,20 +179,28 @@ func newMCPServer(counter *store, page string, p *principal, ids *identityStore)
 		}}}, nil
 	})
 
-	server.AddReceivingMiddleware(opsListFilter(p, ids))
+	server.AddReceivingMiddleware(toolsListFilter(p, ids))
 	return server
 }
 
-// opsListFilter removes show_ops_card from tools/list for anyone who could not
-// call it. The handler stays registered, so denial and hiding are both true.
-func opsListFilter(p *principal, ids *identityStore) mcp.Middleware {
+// toolsListFilter removes the admin-only tools from tools/list for anyone who
+// could not call them. The handlers stay registered, so denial and hiding are
+// both true.
+func toolsListFilter(p *principal, ids *identityStore) mcp.Middleware {
 	return func(next mcp.MethodHandler) mcp.MethodHandler {
 		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
 			result, err := next(ctx, method, req)
 			if err != nil || method != "tools/list" {
 				return result, err
 			}
-			if allow, _ := ids.authorize(p.account(), appOps, actionView); allow {
+			hidden := map[string]bool{}
+			if allow, _ := ids.authorize(p.account(), appOps, actionView); !allow {
+				hidden["show_ops_card"] = true
+			}
+			if !adminOnly(p) {
+				hidden["set_user_roles"] = true
+			}
+			if len(hidden) == 0 {
 				return result, nil
 			}
 			list, ok := result.(*mcp.ListToolsResult)
@@ -142,7 +209,7 @@ func opsListFilter(p *principal, ids *identityStore) mcp.Middleware {
 			}
 			filtered := make([]*mcp.Tool, 0, len(list.Tools))
 			for _, tool := range list.Tools {
-				if tool.Name != "show_ops_card" {
+				if !hidden[tool.Name] {
 					filtered = append(filtered, tool)
 				}
 			}
@@ -156,11 +223,23 @@ func opsListFilter(p *principal, ids *identityStore) mcp.Middleware {
 // denied is the MCP rendering of a deny: a tool error naming the app, the
 // action and the role that would have allowed it. No A2UI is generated.
 func denied(app, action string, required Role) *mcp.CallToolResult {
+	return toolError(denyText(app, action, required))
+}
+
+// toolError is a refused-but-handled call: a tool error carrying the reason
+// and no payload.
+func toolError(text string) *mcp.CallToolResult {
 	return &mcp.CallToolResult{
 		IsError: true,
-		Content: []mcp.Content{
-			&mcp.TextContent{Text: denyText(app, action, required)},
-		},
+		Content: []mcp.Content{&mcp.TextContent{Text: text}},
+	}
+}
+
+// textResult is a plain-text answer to a tool that changes state instead of
+// rendering a surface.
+func textResult(text string) *mcp.CallToolResult {
+	return &mcp.CallToolResult{
+		Content: []mcp.Content{&mcp.TextContent{Text: text}},
 	}
 }
 

@@ -1,6 +1,6 @@
-// The four small HTML pages the browser surfaces need: login, consent, link
-// confirmation and a message. html/template escapes every interpolated value,
-// so a client name or email cannot inject markup.
+// The five small HTML pages the browser surfaces need: login, consent, link
+// confirmation, the admin console and a message. html/template escapes every
+// interpolated value, so a client name or email cannot inject markup.
 package main
 
 import (
@@ -39,12 +39,37 @@ type messageData struct {
 	LinkText string
 }
 
+// roleBox is one checkbox: a role name and whether the user holds it.
+type roleBox struct {
+	Role    string
+	Checked bool
+}
+
+// adminRow is one user in the console, with its own roles form.
+type adminRow struct {
+	ID    string
+	Email string
+	Roles string
+	Boxes []roleBox
+	Self  bool
+}
+
+type adminData struct {
+	CSRF      string
+	Users     []adminRow
+	RoleNames []string
+}
+
 const pageStyle = `<style>
 body{font:16px/1.5 system-ui,sans-serif;max-width:32rem;margin:3rem auto;padding:0 1rem}
 label{display:block;margin:.75rem 0}
 input{display:block;width:100%;padding:.4rem;box-sizing:border-box}
+input[type=checkbox]{display:inline-block;width:auto}
+label.box{display:inline-block;margin:.25rem 1rem .25rem 0}
 button{margin:.5rem .5rem 0 0;padding:.5rem 1rem}
 .error{color:#a00}
+table{width:100%;border-collapse:collapse}
+td{padding:.4rem .3rem;border-bottom:1px solid #ddd;vertical-align:top}
 </style>`
 
 var (
@@ -93,6 +118,34 @@ var (
 <h1>{{.Title}}</h1>
 <p>{{.Body}}</p>
 {{if .Href}}<p><a href="{{.Href}}">{{.LinkText}}</a></p>{{end}}
+</body></html>`))
+
+	adminTemplate = template.Must(template.New("admin").Parse(`<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Users — GenUI Explorer</title>` + pageStyle + `</head><body>
+<h1>Users</h1>
+<table>
+{{range .Users}}<tr>
+<td>{{.Email}}{{if .Self}} (you){{end}}<br><small>{{.Roles}}</small></td>
+<td><form method="post" action="/admin/users/{{.ID}}/roles">
+<input type="hidden" name="csrf" value="{{$.CSRF}}">
+{{range .Boxes}}<label class="box"><input type="checkbox" name="roles"
+ value="{{.Role}}"{{if .Checked}} checked{{end}}> {{.Role}}</label>{{end}}
+<button type="submit">Save roles</button>
+</form></td>
+</tr>
+{{end}}</table>
+<h2>Create user</h2>
+<form method="post" action="/admin/users">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<label>Email <input type="email" name="email" required autocomplete="off"></label>
+<label>Initial password (12+ characters)
+ <input type="password" name="password" required minlength="12"
+ autocomplete="new-password"></label>
+{{range .RoleNames}}<label class="box"><input type="checkbox" name="roles"
+ value="{{.}}"> {{.}}</label>{{end}}
+<button type="submit">Create user</button>
+</form>
 </body></html>`))
 )
 

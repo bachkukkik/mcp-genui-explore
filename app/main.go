@@ -121,6 +121,7 @@ func registerRoutes(se *core.ServeEvent) error {
 	}
 	oauth := newOAuthServer(identities)
 	login := newLoginServer(identities)
+	admin := newAdminServer(identities, auth)
 
 	se.Router.GET("/health", func(re *core.RequestEvent) error {
 		// Plain "ok" is the probe contract; ?verbose=1 adds the process's own
@@ -173,6 +174,10 @@ func registerRoutes(se *core.ServeEvent) error {
 	se.Router.POST("/login", serve(login.post))
 	se.Router.GET("/link", serve(login.linkGet))
 	se.Router.POST("/link", serve(login.linkPost))
+
+	// In-app role administration (PRD 11): the /admin console, its forms and
+	// the /api/admin JSON API.
+	admin.register(se)
 
 	registerWebAPI(se, auth, identities, counter)
 

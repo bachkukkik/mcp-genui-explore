@@ -1,7 +1,7 @@
 ---
 title: PocketBase
 created: 2026-12-10
-updated: 2026-12-10
+updated: 2026-12-12
 type: entity
 tags: [architecture, data-model, hosting]
 sources: [raw/articles/2026-12-10-mcp-genui-hosting-evidence.md]
@@ -19,8 +19,9 @@ module (v0.40.6, `app/go.mod`) rather than run as a separate service.
 - **Auth store** — email/password `users` records and the `roles` field
   (`viewer` / `operator` / `admin`) that RBAC reads
   ([[mcp-authorization-server]]).
-- **Data** — `genui_state`, the shared counter the card reads and writes, plus
-  per-tenant records for the remote data mode.
+- **Data** — `genui_state`, one record per card instance (`kind`, `count`,
+  `left`, `right`, `owner`), plus per-tenant records for the remote data mode
+  (`docs/13-card-instances.md`).
 - **Hooks** — request-level rules that forbid anonymous signup and role
   self-escalation, and pin a user's `tenant`.
 - **Embedding** — `go:embed` serves the UI bundle and migrations from the one

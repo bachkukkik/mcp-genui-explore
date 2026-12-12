@@ -28,3 +28,4 @@
 | 2026-12-10 | lint | kb/ | 13 checks, 1 finding: raw/articles/potato-pyramid-codified-guardrails-research.md records a sha256 matching no body convention (it repeats the transcript's hash); raw/ is add-only, so the remedy is archive + re-ingest — logged, not fixed |
 | 2026-12-10 | update | concepts/karpathy-coding-guidelines.md | Wording: the discardable-artifact clause points at funnel stage 1 instead of the gitignored directory path; no claim changed |
 | 2026-12-12 | update | kb/SCHEMA.md | project renamed to mcp-genui-explore; live hostnames unchanged |
+| 2026-12-12 | update | entities/pocketbase.md | `genui_state` restated as one record per card instance (`kind`, `count`, `left`, `right`, `owner`), no longer the shared counter; grounded in the 2026-12-12 host run, `docs/13-card-instances.md` |

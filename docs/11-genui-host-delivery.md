@@ -44,6 +44,9 @@ The three hosts and the web UI served at `/` read and write one PocketBase
 record in `genui_state`. The counts below therefore move a single row: a
 Slack click shows up on the next claude.ai render.
 
+Since 2026-12-12 each card keeps its own state (docs/13-card-instances.md), so
+the shared counter described above no longer exists.
+
 ### Open WebUI 0.14.0 (S3, AC-GEN-016)
 
 Steps:

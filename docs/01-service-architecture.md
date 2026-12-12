@@ -57,7 +57,7 @@ that exist at boot:
 
 | Collection | Holds |
 |---|---|
-| `genui_state` | app data: one counter row per `surface_id` |
+| `genui_state` | app data: one record per card instance (`kind`, `count`, `left`, `right`, `owner`) |
 | `users` | PocketBase auth records, plus `roles` and `tenant` |
 | `apps` | app ids, display names and per-role permissions |
 | `oauth_clients` | dynamically registered MCP clients |

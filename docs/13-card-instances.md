@@ -23,15 +23,38 @@ reaches both in every host, and no host needs a push channel for it.
 
 ### Deployment under test
 
-This is a working-tree verification on top of `cb41766`; the Dokploy host still
-runs the previous build, so no row here claims a live result.
+The verified build is `639dbf0` on `main`, deployed on 2026-12-12 to the
+Dokploy host `https://mcp-genui-kmchze-bbfda1.bachkukkik.com`.
 
 | Item | Value |
 |---|---|
-| Source | working tree on `cb41766`, `main` |
+| Source | `main` at `639dbf0`, deployed 2026-12-12 |
 | Go | 1.27, `go test ./...` in `app/` |
-| Hosts exercised | the binary's own web page in headless Chromium, and a sandboxed iframe harness for the MCP App path |
-| Host re-runs | none: no claude.ai session, no Open WebUI instance, no Slack workspace |
+| Hosts exercised | MCP, Slack, Open WebUI 0.14, claude.ai, own page |
+| Host limits | Slack has no bot token; no push into an MCP App iframe |
+
+### Host results, 2026-12-12
+
+| Host | Action | Result |
+|---|---|---|
+| MCP | two `show_genui_card` | `47t30ues3zppj6o`, `a4l26pacewlohl2`, at 0 |
+| MCP | two increments on the first | 2, while the second stays 0 |
+| MCP | `show_mindlink_card` | surface `genui_mindlink`, `s21rnnlprmkrskp` |
+| MCP | bump left, then bump right | 1/1, then 2/2 |
+| Slack | `/genui` | new card at 0; an old message shows 42 |
+| Slack | a click on the new card | that message reads 1 |
+| Slack | `/genui link` | 0/0, buttons 'Bump left' and 'Bump right' |
+| Slack | 'Bump right' | 1/1 in the same message |
+| Slack | `/genui show 47t30ues3zppj6o` | card reads 2; a click makes it 3 |
+| Open WebUI | `show_genui_card`, click, confirm | 0 inline, then 1 |
+| Open WebUI | `show_mindlink_card`, Bump left | 0/0 side by side, then 1/1 |
+| claude.ai | `show_genui_card`, click | 0 inline, then 1, no prompt |
+| claude.ai | `show_mindlink_card`, Bump right | 0/0, then 1/1 |
+| own page | load `/` | counter `gyyv470gck1h5zc` at 0, `Instance` line |
+| own page | second tab on `/?instance=<id>` | a click there moves the first |
+| own page | Slack click 2 -> 3 | the already-open tab reads 3, no reload |
+| own page | 'New mind-link card', Bump left | `44d2psm7ssmpp1s` 0/0, then 1/1 |
+| any | a card shown before `639dbf0` | no instance id; a click is an error |
 
 ### The instance
 
@@ -84,6 +107,8 @@ message shows both readouts moving together.
 
 ## Verification
 
+Automated:
+
 ```bash
 export PATH=$HOME/.local/go/bin:$PATH
 cd app && go test ./... && cd ..
@@ -105,6 +130,23 @@ Headless browser (the script lives outside the repo):
   `Count: 0`, and a click sends `tools/call genui_action` with the instance in
   its arguments.
 
+Manual, in the real hosts on 2026-12-12 (hand steps, not a script):
+
+1. MCP, service token: call `show_genui_card` twice, then increment the first
+   instance twice; expect two ids at 0, then 2 and 0.
+2. MCP, service token: call `show_mindlink_card`, bump left, then bump right;
+   expect 1/1, then 2/2.
+3. Slack: post `/genui` and click Increase counter; expect a new message at 0
+   that becomes 1. Post `/genui show <id>` and click; expect stored count plus
+   one.
+4. Open WebUI 0.14: register the server as an MCP tool server, ask the model
+   for `show_genui_card`, click Increase counter and accept the host confirm
+   prompt; expect 1.
+5. claude.ai: sign in to the custom connector and ask for
+   `show_mindlink_card`; expect 0/0, then 1/1 after Bump right.
+6. Own page: open `/`, note the `Instance` line, open `/?instance=<id>` in a
+   second tab and click in either; expect both tabs in step, no reload.
+
 ## What Works
 
 - Two `show_genui_card` calls answer two ids at 0; two increments on one leave
@@ -114,8 +156,9 @@ Headless browser (the script lives outside the repo):
   (AC-GEN-161).
 - A mind-link bump reads 1/1 then 2/2, and the payload carries `/left` and
   `/right` (AC-GEN-162).
-- An unknown id answers `unknown card instance`, and a viewer renders both
-  kinds while `genui_action` is denied per kind (AC-GEN-163).
+- An unknown id answers `unknown card instance`, a click with no instance
+  answers `instance is required`, and a viewer renders both kinds while
+  `genui_action` is denied per kind (AC-GEN-163).
 - The web API creates, reads and moves one instance, and answers 404 for an id
   no store holds (AC-GEN-164).
 - A remote tenant that still held the single-counter collection gained the
@@ -127,6 +170,9 @@ Headless browser (the script lives outside the repo):
   message's own mind-link to 1/1 (AC-GEN-166).
 - In headless Chromium, two tabs on one instance stayed in step with no
   reload, which is the own page's whole reason for the stream.
+- Every host exercised on the 2026-12-12 build handles both kinds: MCP answers
+  a fresh instance per call, Slack posts a new card beside an old 42, Open WebUI
+  and claude.ai render both, and the own page links two tabs to one card.
 
 ## What Fails
 
@@ -140,29 +186,28 @@ Headless browser (the script lives outside the repo):
 - **A remote tenant publishes no events.** The stream is fed by the embedded
   store, so with `GENUI_TENANTS` set a second tab updates on its next action or
   reload.
-- **No host re-run of the two kinds.** The manual claude.ai, Open WebUI and
-  Slack renders recorded in docs/11 and docs/12 predate instances.
+- **Cards shown before per-card instances.** A card rendered before `639dbf0`
+  carries no instance id, so a click on it returns the tool error
+  `instance is required: pass the card's instance id`.
 
 ## Resolution
 
 - The iframe case is a host property, not a defect this app can fix at its
-  layer: the card names its instance, so a click always reads the shared state,
-  and the doc states the delay instead of promising push.
+  layer: the card names its instance, so a click always reads that card's own
+  state, and the doc states the delay instead of promising push.
 - Slack stays token-less by design (PRD 01 P4): one message, replaced in place,
   is the whole surface. A second message catching up would need a bot token,
   which the app deliberately lacks.
 - Remote mode is read-through: the embedded store is the stream's only source,
   and a deployment that needs cross-tab push in tenant mode would publish from
   the remote store, which no requirement asks for yet.
-- The host renders are re-run from the payloads the fixtures pin
-  (`tests/fixtures/a2ui_counter_card.json`, `a2ui_mindlink_card.json`); the
-  checklist is docs/12's, unchanged.
+- An old card cannot gain an id, so the remedy is a new card: in a chat, call
+  `show_genui_card` or `show_mindlink_card` again; in Slack, post `/genui`.
 
 ## Verdict
 
-**Working locally.** Instance isolation, the mind-link, attach, the web API,
-their SSE stream and the Slack forms are green in Go, pytest, the no-docker e2e
-driver, the container tier and a headless-browser check. Two limits are host
+Working. Instance isolation, the mind-link, attach, the web API, the SSE stream,
+the Slack forms and both card kinds are green on the `639dbf0` build, in the
+automated tiers and in every host exercised on 2026-12-12. Two limits are host
 properties and stay as stated: an MCP App iframe has no server-to-app push, and
-Slack cannot update a message it was not clicked in. The manual host renders
-have not been repeated for the two card kinds.
+Slack cannot update a message it was not clicked in.

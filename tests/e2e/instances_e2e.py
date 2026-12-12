@@ -228,6 +228,12 @@ def ac_gen_163(token, viewer, counter, mindlink):
           and "unknown card instance" in text_of(unknown),
           f"unknown instance -> {text_of(unknown)!r}")
 
+    # A card shown before instances carries no id, so its click has none.
+    missing = call(token, "genui_action", {"op": "increment", "step": 1})
+    check("AC-GEN-163", missing.get("isError") is True
+          and "instance is required" in text_of(missing),
+          f"click with no instance -> {text_of(missing)!r}")
+
     viewed = call(viewer, "show_genui_card")
     viewed_link = call(viewer, "show_mindlink_card")
     denied = call(viewer, "genui_action", {"instance": counter, "op": "increment"})

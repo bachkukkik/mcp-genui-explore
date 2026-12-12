@@ -12,6 +12,8 @@ import {registerUniversalElement} from '@a2ui/web_core/universal';
 import {basicCatalog, setMarkdownRenderer} from '@a2ui/web_core/catalogs/basic/v1';
 import {renderMarkdown} from '@a2ui/markdown-it';
 import {App, PostMessageTransport} from '@modelcontextprotocol/ext-apps';
+import {renderShell} from './shell';
+import {mountGallery} from './gallery';
 
 const A2UI_MIME = 'application/a2ui+json';
 // Both card kinds have their own surface id; the same bundle draws either.
@@ -37,12 +39,20 @@ for (const component of basicCatalog.components.values()) {
   registerUniversalElement(component as never);
 }
 
-const root = document.querySelector<HTMLElement>('#surface-root')!;
-const statusEl = document.querySelector<HTMLElement>('#status')!;
-const toolbarEl = document.querySelector<HTMLElement>('#standalone-toolbar')!;
-const metaEl = document.querySelector<HTMLElement>('#instance-meta')!;
-
+// The frame goes up before anything queries a mount point: renderShell adopts
+// the static nodes from index.html into its content slot and hands that slot
+// back, so each selector below still resolves to the same node, already in the
+// page. The hosted/standalone split is decided first because the shell leaves
+// out the nav (and the gallery) inside an opaque-origin host frame.
 const hosted = window.parent !== window;
+const appRoot = document.querySelector<HTMLElement>('#app-root')!;
+const shellContent = renderShell(appRoot, {hosted});
+
+const root = shellContent.querySelector<HTMLElement>('#surface-root')!;
+const statusEl = shellContent.querySelector<HTMLElement>('#status')!;
+const toolbarEl = shellContent.querySelector<HTMLElement>('#standalone-toolbar')!;
+const metaEl = shellContent.querySelector<HTMLElement>('#instance-meta')!;
+
 let app: App | undefined;
 let surface: {id: string} | undefined;
 let instance = '';
@@ -363,6 +373,10 @@ function startStandalone() {
   const params = new URLSearchParams(window.location.search);
   const fromUrl = (params.get('instance') ?? '').trim();
   const kindFromUrl = (params.get('kind') ?? '').trim();
+  // The gallery is a picker over kinds the server reports; it paints its own
+  // pending state and fills in asynchronously, so the card never waits on it.
+  const gallery = shellContent.querySelector<HTMLElement>('#gallery');
+  if (gallery) mountGallery(gallery);
   if (fromUrl) {
     instance = fromUrl;
     adoptInstance(fromUrl, kindFromUrl || recall(KIND_KEY) || 'counter');

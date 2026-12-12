@@ -7,18 +7,17 @@ package main
 import (
 	"embed"
 	"fmt"
-	"log"
 	"net/http"
 	"os"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/pocketbase/pocketbase"
 	"github.com/pocketbase/pocketbase/core"
 
 	"github.com/bachkukkik/mcp-genui-explore/genui"
+	"github.com/bachkukkik/mcp-genui-explore/theme"
 )
 
 const (
@@ -33,12 +32,22 @@ const (
 var webAssets embed.FS
 
 func main() {
-	// `genui healthcheck` exists so the image needs no shell: the final stage is
-	// scratch, and Docker/Fly can still probe the app through its own binary.
-	if len(os.Args) > 1 && os.Args[1] == "healthcheck" {
-		os.Exit(healthcheck())
-	}
+	// The CLI owns argv: `serve` — or a bare `genui` — starts the server
+	// through the seam below, and every other command is a thin shell over
+	// an HTTP endpoint that already exists. `genui healthcheck` is what the
+	// image probes with, because the final stage is scratch and has no shell.
+	serveApp = runServer
+	os.Exit(runCLI(os.Args[1:]))
+}
 
+// runServer is the process entry point the CLI's serve command calls, and
+// what a bare `genui` calls too. PocketBase parses os.Args itself, so argv
+// must name `serve` before it starts: cobra has already consumed the word the
+// user typed, so a bare invocation reaches this point with no subcommand at
+// all, and PocketBase's own root command would print help and exit without
+// ever serving. The rewrite is deliberate, not incidental.
+func runServer() error {
+	os.Args = pocketbaseArgv(os.Args)
 	app := pocketbase.New()
 	bindUsersGuards(app)
 
@@ -49,9 +58,27 @@ func main() {
 		return se.Next()
 	})
 
-	if err := app.Start(); err != nil {
-		log.Fatal(err)
+	return app.Start()
+}
+
+// pocketbaseArgv returns argv shaped for PocketBase's own command line. Two
+// invocations reach it: the CLI's serve command (or a bare `genui`), and the
+// PocketBase commands this CLI does not reimplement — `superuser` and
+// `migrate`, which the test harness and the deploy playbook call directly.
+//
+// PocketBase parses os.Args itself, and cobra has already consumed the word
+// the user typed, so a bare invocation arrives here with no subcommand at
+// all; PocketBase's root would print help and exit 0 having served nothing.
+// Naming `serve` is the fix, and it is deliberate. An argv that already
+// starts with a PocketBase command is returned untouched, so a passthrough
+// keeps its own subcommand and flags.
+func pocketbaseArgv(argv []string) []string {
+	if len(argv) > 1 && (argv[1] == "serve" || pocketbaseCommands[argv[1]]) {
+		return argv
 	}
+	out := make([]string, 0, len(argv)+1)
+	out = append(out, argv[0], "serve")
+	return append(out, argv[1:]...)
 }
 
 // residentBytes reads this process's resident set from /proc/self/statm
@@ -72,26 +99,7 @@ func residentBytes() int64 {
 	return pages * int64(os.Getpagesize())
 }
 
-// healthcheck probes the local server and returns a process exit code.
-func healthcheck() int {
-	url := os.Getenv("GENUI_HEALTH_URL")
-	if url == "" {
-		url = "http://127.0.0.1:8090/health"
-	}
-	client := &http.Client{Timeout: 2 * time.Second}
-	resp, err := client.Get(url)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "healthcheck:", err)
-		return 1
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		fmt.Fprintln(os.Stderr, "healthcheck: status", resp.StatusCode)
-		return 1
-	}
-	return 0
-}
-
+// registerRoutes mounts every route this binary serves.
 func registerRoutes(se *core.ServeEvent) error {
 	page, err := webAssets.ReadFile("web/index.html")
 	if err != nil {
@@ -144,13 +152,17 @@ func registerRoutes(se *core.ServeEvent) error {
 	// and the tool handlers on the same identity (no shared mutable state).
 	streamable := mcp.NewStreamableHTTPHandler(
 		func(r *http.Request) *mcp.Server {
-			return newMCPServer(data, string(page), principalFrom(r.Context()), identities)
+			owner := principalFrom(r.Context())
+			return newMCPServer(data, string(page), owner, identities)
 		},
 		&mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true},
 	)
 	// One route per method: `Any("/mcp")` would collide with `GET /` in the
 	// std mux (a method-less path pattern is broader than a GET subtree).
-	for _, method := range []string{http.MethodPost, http.MethodGet, http.MethodDelete} {
+	methods := []string{
+		http.MethodPost, http.MethodGet, http.MethodDelete,
+	}
+	for _, method := range methods {
 		se.Router.Route(method, "/mcp", func(re *core.RequestEvent) error {
 			auth.requireMCP(streamable).ServeHTTP(re.Response, re.Request)
 			return nil
@@ -159,7 +171,8 @@ func registerRoutes(se *core.ServeEvent) error {
 
 	// OAuth 2.1 discovery and authorization server (PRD 08).
 	se.Router.GET(protectedResourcePath, serve(oauth.protectedResource))
-	se.Router.GET("/.well-known/oauth-authorization-server", serve(oauth.authorizationServer))
+	se.Router.GET("/.well-known/oauth-authorization-server",
+		serve(oauth.authorizationServer))
 	se.Router.POST("/oauth/register", serve(oauth.register))
 	se.Router.GET("/oauth/authorize", serve(oauth.authorize))
 	se.Router.POST("/oauth/authorize", serve(oauth.authorize))
@@ -172,8 +185,14 @@ func registerRoutes(se *core.ServeEvent) error {
 	se.Router.POST("/link", serve(login.linkPost))
 
 	// In-app role administration (PRD 11): the /admin console, its forms and
-	// the /api/admin JSON API.
+	// the /api/admin JSON API. admin.register also mounts
+	// /vendor/genui-live.js through RegisterAdminLive, so main names it once.
 	admin.register(se)
+
+	// The self-describing surfaces: the design-token stylesheet every page
+	// links, and the discovery page plus OpenAPI document at /api.
+	theme.RegisterTheme(se)
+	RegisterAPIDoc(se)
 
 	registerWebAPI(se, auth, identities, data)
 
@@ -204,7 +223,8 @@ func serve(handler http.HandlerFunc) func(*core.RequestEvent) error {
 // its current values — while `messages` is the payload the app applies. No
 // OutputSchema: the untyped handler means the SDK neither derives nor
 // validates one.
-func a2uiResult(display, messages []any, uri string) (*mcp.CallToolResult, error) {
+func a2uiResult(display, messages []any,
+	uri string) (*mcp.CallToolResult, error) {
 	payload, err := genui.Marshal(messages)
 	if err != nil {
 		return nil, err

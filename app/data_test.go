@@ -17,10 +17,10 @@ import (
 
 // fakeRecord is one genui_state row: an instance with a kind and its values.
 type fakeRecord struct {
-	Kind              string `json:"kind"`
-	Count             int    `json:"count"`
-	Left              int    `json:"left"`
-	Right             int    `json:"right"`
+	Kind  string `json:"kind"`
+	Count int    `json:"count"`
+	Left  int    `json:"left"`
+	Right int    `json:"right"`
 }
 
 // fakeTenant is a stock tenant in miniature: superuser auth, a collection

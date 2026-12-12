@@ -27,6 +27,9 @@
 | 11 | [GenUI Host Delivery](11-genui-host-delivery.md) | stale | 2026-12-10 | `app/main.go`, `app/slack.go`, `ui/src/main.ts`, `tests/e2e/genui_e2e.py`, Dokploy stack `genui` | [02-build-spec](prd/02-build-spec.md) | — |
 | 12 | [Identity Across Hosts](12-identity-hosts.md) | partial | 2026-12-12 | `app/{oauth,identity,identity_guard,identity_store,link_store,login,slack,admin}.go`, `tests/e2e/{identity_e2e.py,rbac_checks.py,admin_e2e.py}`, `tests/integration/test_tenant_isolation.py`, Dokploy stack `genui`, Fly app `mcp-genui-explorer` (torn down 2026-12-12) | [08-identity-rbac](prd/08-identity-rbac.md), [02-build-spec](prd/02-build-spec.md) | — |
 | 13 | [Card Instances](13-card-instances.md) | works | 2026-12-12 | `app/{data,store,webapi,events,mcp,slack}.go`, `app/genui/`, `ui/src/main.ts`, `tests/e2e/instances_e2e.py`, `tests/integration/test_state_upgrade.py`, Dokploy stack `genui` | [02-build-spec](prd/02-build-spec.md) | — |
+| 14 | [Design System](14-design-system.md) | works | 2026-12-12 | `theme/tokens.json`, `scripts/gen-theme.py`, `app/theme/{theme.go,tokens.css}`, `ui/src/{tokens.generated.ts,theme.ts}`, `app/layout.go`, `tests/unit/test_gen_theme.py` | [14-design-system](prd/14-design-system.md) | — |
+| 15 | [Surfaces and CLI](15-surfaces-and-cli.md) | works | 2026-12-12 | `app/cli*.go`, `app/apidoc.go`, `docs/api/openapi.json`, `app/main.go`, `template.json`, `scripts/init-template.sh`, `docs/TEMPLATE.md`, `tests/unit/test_{template_manifest,init_template}.py` | [15-surfaces-and-cli](prd/15-surfaces-and-cli.md) | — |
+| 16 | [htmx Inspirations](16-htmx-inspirations.md) | works | 2026-12-12 | `app/{live.js,admin_live.go,admin_search.go,admin_view.go}`, `app/layout.go`, `kb/raw/htmx-patterns.md`, `app/{layout_test.go,admin_search_test.go}` | [16-htmx-inspirations](prd/16-htmx-inspirations.md) | — |
 
 **Verdict vocabulary** — copy the net verdict from the doc's own *Verdict*
 section:

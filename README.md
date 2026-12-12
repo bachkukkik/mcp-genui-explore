@@ -5,6 +5,20 @@
 > Dokploy and deployable to Fly.io. Follows the slash-storefront doctrine:
 > AGENTS.md → PRD.md → kb/ → tests/ → CI.
 
+## Use this template
+
+1. **Create** — press *Use this template* on GitHub, or run:
+   `gh repo create my-app --template bachkukkik/mcp-genui-explore`
+2. **Clone** — `git clone <your-url> && cd my-app`
+3. **Rename** — `scripts/init-template.sh my-app --dry-run`, then the same
+   line without `--dry-run`. A module path is an optional second argument.
+4. **Drop history** — `docs/12-*.md` and `docs/13-*.md` record this
+   deployment, not yours. Free to delete; keep `docs/01`–`11`.
+5. **Run** — `docker compose up -d --build`, then
+   `docker compose exec genui /genui healthcheck`.
+
+Theme, spec and verification steps: [docs/TEMPLATE.md](docs/TEMPLATE.md).
+
 ## Document Funnel
 
 Every piece of writing in this repo has exactly one home. Writing flows one
@@ -328,6 +342,13 @@ a token wider than the cap (a long URL) is counted separately as
 `unbreakable` instead of failing the run, because no whitespace wrap can bring
 that token under the cap. `scripts/audit-size.py` caps every git-tracked
 file at 20 KB.
+
+## Inspirations
+
+Borrowed, credited rather than absorbed: **htmx** — the console's
+active-search and inline-edit patterns, inspiration not dependency
+([PRD 16](docs/prd/16-htmx-inspirations.md)); **tweakcn** — the shared
+light/dark theme ([PRD 14](docs/prd/14-design-system.md)).
 
 ## License
 

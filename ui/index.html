@@ -4,62 +4,17 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>GenUI Explorer</title>
-    <style>
-      :root {
-        --genui-fg: #1b1b1f;
-        --genui-bg: #f6f6f8;
-        --genui-muted: #6b6b76;
-        --genui-error: #b3261e;
-        font-family: ui-sans-serif, system-ui, sans-serif;
-      }
-      body {
-        margin: 0;
-        padding: 16px;
-        color: var(--genui-fg);
-        background: var(--genui-bg);
-      }
-      #standalone-toolbar {
-        display: flex;
-        gap: 8px;
-        margin-bottom: 12px;
-      }
-      #standalone-toolbar button {
-        font: inherit;
-        font-size: 13px;
-        padding: 6px 10px;
-        color: var(--genui-fg);
-        background: #fff;
-        border: 1px solid #d6d6dd;
-        border-radius: 6px;
-        cursor: pointer;
-      }
-      #standalone-toolbar button:hover {
-        border-color: #9a9aa6;
-      }
-      #instance-meta {
-        margin: 12px 0 0;
-        font-size: 12px;
-        color: var(--genui-muted);
-      }
-      #instance-meta code {
-        font-size: 12px;
-      }
-      #status {
-        margin-top: 12px;
-        font-size: 12px;
-        color: var(--genui-muted);
-      }
-      #status.status-error {
-        color: var(--genui-error);
-        font-weight: 600;
-      }
-    </style>
   </head>
   <body>
-    <div id="standalone-toolbar" hidden></div>
-    <main id="surface-root"></main>
-    <p id="instance-meta" hidden></p>
-    <div id="status">loading…</div>
+    <!-- The mount points live here, unstyled: src/main.ts renders the shell
+         (header, nav, content slot) around them and src/theme.ts inlines the
+         generated token stylesheet into <head>. -->
+    <div id="app-root">
+      <div id="standalone-toolbar" hidden></div>
+      <main id="surface-root"></main>
+      <p id="instance-meta" hidden></p>
+      <div id="status">loading…</div>
+    </div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

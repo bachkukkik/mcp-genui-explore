@@ -201,6 +201,8 @@ it.
 | `identity` | Authentication, authorization, RBAC, account binding |
 | `hosting` | Platforms a deployment runs on, and what each will accept |
 | `cost` | Published prices and the cost shape of a deployment |
+| `theming` | Design tokens and one shared appearance across surfaces |
+| `hypermedia` | Server-rendered fragment UX patterns (htmx and equivalents) |
 
 ## Conventions
 

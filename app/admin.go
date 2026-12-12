@@ -1,13 +1,13 @@
 // In-app role administration (PRD 11): a deployment with no shell (Dokploy)
 // still needs one way to create users and assign roles. One admin-only
-// surface, three faces — the /admin page, the /api/admin JSON API and the MCP
-// tool — and one write path per noun, applyRoles and applyPassword. Every
-// write is a server-side app.Save, so the users collection rules that forbid a
-// REST role write (identity_guard.go) stay exactly as they are.
+// surface, three faces — the /admin page (and the fragments in
+// admin_search.go), the /api/admin JSON API (admin_api.go) and the MCP tool
+// — and one write path per noun, applyRoles and applyPassword. Every write is
+// a server-side app.Save, so the users collection rules that forbid a REST
+// role write (identity_guard.go) stay exactly as they are.
 package main
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -53,6 +53,11 @@ func newAdminServer(store *identityStore, auth *authenticator,
 // share a method plus shape, so the mux patterns stay distinct.
 func (a *adminServer) register(se *core.ServeEvent) {
 	se.Router.GET("/admin", serve(a.page))
+	// The two fragment paths (PRD 16): the same authorisation, a second
+	// render shape gated on HX-Request.
+	se.Router.GET("/admin/users", serve(a.search))
+	se.Router.GET("/admin/users/{id}/roles/edit", serve(a.rolesEdit))
+	RegisterAdminLive(se)
 	se.Router.POST("/admin/users", serve(a.createForm))
 	se.Router.POST("/admin/users/{id}/roles", serve(a.rolesForm))
 	se.Router.GET("/api/admin/users", serve(a.listAPI))
@@ -181,7 +186,8 @@ func (s *identityStore) setRoles(id string, roles []Role) (*user, error) {
 // Save, so the caller's own session survives its password change; OAuth tokens
 // in oauth_tokens and Slack identity links are independent of the key and
 // outlive either choice.
-func (s *identityStore) setPassword(id, password string, keepSession bool) error {
+func (s *identityStore) setPassword(id, password string,
+	keepSession bool) error {
 	if id == "" || len(password) < minPasswordLen {
 		return errBadInput
 	}
@@ -241,49 +247,30 @@ func (s *identityStore) createManagedUser(email, password string,
 	return s.createUser(email, password, roles)
 }
 
-// --- the page -----------------------------------------------------------
+// guard is the page-level authorisation every read of the console needs:
+// a browser session holding the admin role. It answers the request itself
+// when it refuses, so every caller is one `if !ok { return }` away.
+func (a *adminServer) guard(w http.ResponseWriter,
+	r *http.Request) (*user, bool) {
 
-// view renders one table row per user; each row is its own form so a save
-// changes one person.
-func (a *adminServer) view(w http.ResponseWriter, r *http.Request,
-	users []*user, actor *user) adminData {
-
-	rows := make([]adminRow, 0, len(users))
-	for _, u := range users {
-		boxes := make([]roleBox, 0, len(roleValues()))
-		for _, raw := range roleValues() {
-			boxes = append(boxes, roleBox{
-				Role: raw, Checked: hasRole(u.Roles, Role(raw)),
-			})
-		}
-		rows = append(rows, adminRow{
-			ID:     u.ID,
-			Email:  u.Email,
-			Roles:  strings.Join(roleStrings(u.Roles), ", "),
-			Boxes:  boxes,
-			Self:   u.ID == actor.ID,
-			Tenant: u.Tenant,
-		})
-	}
-	return adminData{
-		CSRF:      ensureCSRF(w, r),
-		Users:     rows,
-		RoleNames: roleValues(),
-		Tenants:   a.data.tenantSlugs(),
-	}
-}
-
-// page is the console: the user list and the create form.
-func (a *adminServer) page(w http.ResponseWriter, r *http.Request) {
 	actor, ok := sessionUser(a.store, r)
 	if !ok {
 		http.Redirect(w, r, "/login?next="+url.QueryEscape("/admin"),
 			http.StatusSeeOther)
-		return
+		return nil, false
 	}
 	if !actor.has(roleAdmin) {
 		renderMessage(w, http.StatusForbidden, "Not authorized",
 			"The user console needs the admin role.")
+		return nil, false
+	}
+	return actor, true
+}
+
+// page is the console: the user list and the create form.
+func (a *adminServer) page(w http.ResponseWriter, r *http.Request) {
+	actor, ok := a.guard(w, r)
+	if !ok {
 		return
 	}
 	users, err := a.store.allUsers()
@@ -361,7 +348,7 @@ func (a *adminServer) rolesForm(w http.ResponseWriter, r *http.Request) {
 		renderMessage(w, http.StatusBadRequest, "Invalid roles", err.Error())
 		return
 	}
-	_, err = applyRoles(a.store, actor, r.PathValue("id"), roles)
+	updated, err := applyRoles(a.store, actor, r.PathValue("id"), roles)
 	switch {
 	case errors.Is(err, errLockout):
 		renderMessage(w, http.StatusBadRequest, "Cannot remove your own admin",
@@ -371,6 +358,13 @@ func (a *adminServer) rolesForm(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		renderMessage(w, http.StatusNotFound, "No such user",
 			"That user does not exist.")
+		return
+	}
+	// Click To Edit (kb/raw/htmx-patterns.md): a fragment request gets the
+	// row's read-only roles back, which the script swaps in place of the
+	// form. A plain form post still redirects to the list.
+	if hxRequest(r) {
+		a.renderRow(w, updated, actor)
 		return
 	}
 	http.Redirect(w, r, "/admin", http.StatusSeeOther)
@@ -424,178 +418,4 @@ func (a *adminServer) tenantForm(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.Redirect(w, r, "/admin", http.StatusSeeOther)
-}
-
-// --- the JSON API -------------------------------------------------------
-
-type adminUserJSON struct {
-	ID     string   `json:"id"`
-	Email  string   `json:"email"`
-	Roles  []string `json:"roles"`
-	Tenant string   `json:"tenant"`
-}
-
-func adminJSON(u *user) adminUserJSON {
-	return adminUserJSON{ID: u.ID, Email: u.Email, Roles: roleStrings(u.Roles),
-		Tenant: u.Tenant}
-}
-
-// resolve applies the API's identity rules: identity from cookie, OAuth
-// bearer or service token (authenticator.resolve), then admin only.
-func (a *adminServer) resolve(w http.ResponseWriter,
-	r *http.Request) (*principal, bool) {
-
-	p := a.auth.resolve(r)
-	if p == nil {
-		writeWebUnauthorized(w)
-		return nil, false
-	}
-	if !adminOnly(p) {
-		writeForbidden(w, subjectUsers, actionManage, roleAdmin)
-		return nil, false
-	}
-	return p, true
-}
-
-func writeJSONError(w http.ResponseWriter, status int, message string) {
-	writeJSON(w, status, map[string]any{"error": message})
-}
-
-// listAPI returns every user and its roles, for a script or a curl check.
-func (a *adminServer) listAPI(w http.ResponseWriter, r *http.Request) {
-	if _, ok := a.resolve(w, r); !ok {
-		return
-	}
-	users, err := a.store.allUsers()
-	if err != nil {
-		writeJSONError(w, http.StatusInternalServerError, "user list failed")
-		return
-	}
-	rows := make([]adminUserJSON, 0, len(users))
-	for _, u := range users {
-		rows = append(rows, adminJSON(u))
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"users": rows})
-}
-
-// createAPI creates a user from a JSON body.
-func (a *adminServer) createAPI(w http.ResponseWriter, r *http.Request) {
-	if _, ok := a.resolve(w, r); !ok {
-		return
-	}
-	var body struct {
-		Email    string   `json:"email"`
-		Password string   `json:"password"`
-		Roles    []string `json:"roles"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		writeJSONError(w, http.StatusBadRequest, "invalid json body")
-		return
-	}
-	roles, err := parseRoles(body.Roles)
-	if err != nil {
-		writeJSONError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	created, err := a.store.createManagedUser(body.Email, body.Password, roles)
-	switch {
-	case errors.Is(err, errConflict):
-		writeJSONError(w, http.StatusConflict, "email already exists")
-		return
-	case err != nil:
-		writeJSONError(w, http.StatusBadRequest,
-			"email and a password of at least 12 characters are required")
-		return
-	}
-	writeJSON(w, http.StatusCreated, adminJSON(created))
-}
-
-// tenantAPI replaces one user's tenant assignment (AC-GEN-202): the only
-// way an admin sets which tenant's data a person reaches.
-func (a *adminServer) tenantAPI(w http.ResponseWriter, r *http.Request) {
-	if _, ok := a.resolve(w, r); !ok {
-		return
-	}
-	var body struct {
-		Tenant string `json:"tenant"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		writeJSONError(w, http.StatusBadRequest, "invalid json body")
-		return
-	}
-	slug, err := a.tenantChoice(body.Tenant)
-	if err != nil {
-		writeJSONError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	updated, err := a.store.setTenant(r.PathValue("id"), slug)
-	if err != nil {
-		writeJSONError(w, http.StatusNotFound, "no such user")
-		return
-	}
-	writeJSON(w, http.StatusOK, adminJSON(updated))
-}
-
-// rolesAPI replaces one user's roles.
-func (a *adminServer) rolesAPI(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.resolve(w, r)
-	if !ok {
-		return
-	}
-	var body struct {
-		Roles []string `json:"roles"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		writeJSONError(w, http.StatusBadRequest, "invalid json body")
-		return
-	}
-	roles, err := parseRoles(body.Roles)
-	if err != nil {
-		writeJSONError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	updated, err := applyRoles(a.store, actor.account(), r.PathValue("id"),
-		roles)
-	switch {
-	case errors.Is(err, errLockout):
-		writeJSONError(w, http.StatusBadRequest, errLockout.Error())
-		return
-	case err != nil:
-		writeJSONError(w, http.StatusNotFound, "no such user")
-		return
-	}
-	writeJSON(w, http.StatusOK, adminJSON(updated))
-}
-
-// passwordAPI resets one user's password (AC-GEN-154). A reset of another user
-// always ends that user's sessions; `revoke_sessions` applies to the caller's
-// own row only and defaults to false. The response carries the user's id and
-// email only — never the password.
-func (a *adminServer) passwordAPI(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.resolve(w, r)
-	if !ok {
-		return
-	}
-	var body struct {
-		Password       string `json:"password"`
-		RevokeSessions bool   `json:"revoke_sessions"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		writeJSONError(w, http.StatusBadRequest, "invalid json body")
-		return
-	}
-	updated, err := applyPassword(a.store, actor.account(), r.PathValue("id"),
-		body.Password, body.RevokeSessions)
-	switch {
-	case errors.Is(err, errBadInput):
-		writeJSONError(w, http.StatusBadRequest,
-			"password must be at least 12 characters")
-		return
-	case err != nil:
-		writeJSONError(w, http.StatusNotFound, "no such user")
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"id": updated.ID, "email": updated.Email,
-	})
 }

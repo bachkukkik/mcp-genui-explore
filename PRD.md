@@ -44,6 +44,9 @@ Three sources feed this PRD set. When they conflict, this doctrine resolves:
 | 09 | Char-Per-Line Audit | [docs/prd/09-char-per-line-audit.md](docs/prd/09-char-per-line-audit.md) | Accepted |
 | 10 | File-Size Audit | [docs/prd/10-file-size-audit.md](docs/prd/10-file-size-audit.md) | Accepted |
 | 11 | Role Administration | [docs/prd/11-role-admin.md](docs/prd/11-role-admin.md) | Draft |
+| 14 | Design System | [docs/prd/14-design-system.md](docs/prd/14-design-system.md) | Draft |
+| 15 | Surfaces & CLI | [docs/prd/15-surfaces-and-cli.md](docs/prd/15-surfaces-and-cli.md) | Draft |
+| 16 | htmx Inspirations | [docs/prd/16-htmx-inspirations.md](docs/prd/16-htmx-inspirations.md) | Draft |
 
 ## Verification Policy
 
@@ -84,3 +87,4 @@ encodes the tier, per the table above.
 | 0.5.2 | 2026-12-12 | Fly app torn down; fly.toml now targets the mcp-genui-explore app (undeployed); docs mark the Fly host as historical. |
 | 0.6.0 | 2026-12-12 | Per-card instances replace the single shared counter: each shown card keeps its own state, a card can attach to an existing instance, a mind-link card moves both halves in one update, and the own web page follows its card over a live stream (PRD 02 AC-GEN-060..064, 160..166; docs/13). |
 | 0.6.1 | 2026-12-12 | Admin console and API can set a user password (PRD 11 AC-GEN-054, 154): setting another user's password signs that user out; an admin keeps their own session unless they ask to sign out. |
+| 0.7.0 | 2026-12-12 | Doctrine showcase: PRD 14 (one design system, adaptive light and dark, generated from a single token source), PRD 15 (CLI, API discovery and template as first-class surfaces), PRD 16 (htmx patterns recorded as inspiration, two adopted). |

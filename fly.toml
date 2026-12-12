@@ -1,6 +1,8 @@
 # Fly.io — the same image as docker compose (PRD 01 P6).
 # Not deployed: the previous instance was torn down 2026-12-12. Before deploy,
 # set PUBLIC_BASE_URL to this app's URL; the OAuth audience derives from it.
+# The app name is a template placeholder: scripts/init-template.sh replaces
+# FLY_APP with your NEW_NAME. Nothing else in this file changes.
 app = "mcp-genui-explore"
 primary_region = "sin"
 

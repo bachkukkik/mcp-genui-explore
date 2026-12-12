@@ -30,15 +30,17 @@ claim in a token are all out.
 
 ## Decision
 
-**One admin-only surface, three faces, and one write path.** The console, the
-JSON API and the MCP tool all call `applyRoles`, which calls the store's
-`setRoles`, which is a server-side `app.Save`. Request hooks never see these
-writes, so the AC-GEN-137 guard stays exactly as it is.
+**One admin-only surface, three faces, and one write path per noun.** The
+console, the JSON API and the MCP tool all call `applyRoles`, which calls the
+store's `setRoles`, which is a server-side `app.Save`. Request hooks never see
+these writes, so the AC-GEN-137 guard stays exactly as it is. Passwords have
+their own write path, `applyPassword` → `setPassword`, on the console and the
+JSON API only: a model must never set a credential.
 
 | Face | Path | Identity | Deny |
 |---|---|---|---|
-| Console | `GET /admin`, `POST /admin/users`, `POST /admin/users/{id}/roles` | browser session cookie, CSRF double-submit on every POST | 303 to `/login`, then 403 |
-| JSON API | `GET/POST /api/admin/users`, `PUT /api/admin/users/{id}/roles` | `authenticator.resolve`: cookie, OAuth bearer, or PocketBase users token | 401 unauthenticated, 403 non-admin |
+| Console | `GET /admin`, `POST /admin/users`, `POST /admin/users/{id}/roles`, `POST /admin/users/{id}/password` | browser session cookie, CSRF double-submit on every POST | 303 to `/login`, then 403 |
+| JSON API | `GET/POST /api/admin/users`, `PUT /api/admin/users/{id}/roles`, `PUT /api/admin/users/{id}/password` | `authenticator.resolve`: cookie, OAuth bearer, or PocketBase users token | 401 unauthenticated, 403 non-admin |
 | MCP | tool `set_user_roles` `{email, roles[]}` | the request's principal | tool error, no payload |
 
 Three rules make the surface safe:
@@ -78,6 +80,33 @@ host can. All three are thin adapters over the same store calls.
 - An unknown role is `400`; an unknown user id is `404`; a self-demotion is
   `400` with a message naming the reason.
 
+### Passwords
+
+- An admin sets any user's password from that user's console row or through
+  `PUT /api/admin/users/{id}/password`. Both call `applyPassword`, a
+  server-side `app.Save`; no collection rule is loosened and no MCP tool
+  exists, so a model cannot set a credential.
+- Setting an admin's own password is allowed on purpose: it is the recovery
+  path when the bootstrap password is lost and the host — a `scratch` image
+  with no shell — offers no command to run.
+- One rule governs sessions: **you keep the session you are using, and anyone
+  else whose password you reset is signed out.** PocketBase rotates a user's
+  auth token key on every password change, and that rotation invalidates every
+  PocketBase auth token the user holds — the browser cookie session and bearer
+  calls to `/mcp` alike. `setPassword(id, password, keepSession bool)` takes
+  the standard rotation by default and writes the key back only when asked.
+- A reset of another user therefore always rotates that user's key. The
+  console renders one checkbox, `revoke_sessions`, labelled *Sign out all my
+  sessions (including this one)*, on the actor's own row only; every other row
+  carries the hint *Signs this user out everywhere.* The API reads the same
+  flag: ignored for another user, `false` by default for the actor's own row.
+- OAuth access and refresh tokens (`oauth_tokens`) and Slack identity links
+  are independent of the token key, so they outlive a password change. A reset
+  revokes PocketBase sessions, not granted OAuth tokens.
+- The value is never logged and never echoed. The row form asks for it twice
+  (`autocomplete="new-password"`), the log line names actor, target and
+  whether sessions ended, and both faces answer with `id` and `email` only.
+
 ### Why a PocketBase users token is accepted
 
 `authenticator.resolve` already accepts a `users` collection auth token
@@ -107,6 +136,13 @@ Unit IDs are `AC-GEN-05N`, e2e `AC-GEN-15N`, per AGENTS.md §5.
   email (`errBadInput`), creates a verified viewer, and refuses a duplicate
   email (`errConflict`).
   _Verify:_ `app/admin_test.go` (AC-GEN-053).
+- **AC-GEN-054** — `setPassword` refuses a short password (`errBadInput`) and
+  an unknown id (`errNotFound`); the new password authenticates while the old
+  one fails. `applyPassword` rotates another user's token key whatever
+  `revokeSelf` says, so a token minted before the reset no longer resolves. An
+  actor's own reset keeps its pre-change token while `revokeSelf` is false, and
+  drops it when true. Neither the log line nor the user JSON carries a value.
+  _Verify:_ `app/admin_test.go` (AC-GEN-054).
 
 ### E2E — the wire
 
@@ -128,6 +164,18 @@ Unit IDs are `AC-GEN-05N`, e2e `AC-GEN-15N`, per AGENTS.md §5.
   direct call is a tool error naming `admin`; an admin's list contains it and
   the call returns the new role summary.
   _Verify:_ `tests/e2e/admin_e2e.py` (AC-GEN-153).
+- **AC-GEN-154** — a viewer's `PUT /api/admin/users/{id}/password` and CSRF'd
+  form POST are both 403. After an admin resets that user's password, the
+  user's cookie session answers 401 on the admin API and its bearer token
+  answers 401 on `/mcp`; the new password logs in while the old fails. An
+  admin's own reset keeps the acting session at 200 while the new password logs
+  in; the same reset with the checkbox sends the admin to `/login`, kills its
+  bearer token, and the new password logs in again. The checkbox renders on the
+  actor's own row only. A mismatched confirmation, a short password and a
+  missing CSRF token are 400. The API answers 200 with `id` and `email`, and a
+  reset of another user revokes its sessions even with
+  `revoke_sessions: false`; no response body carries the value.
+  _Verify:_ `tests/e2e/admin_e2e.py` (AC-GEN-154).
 
 ## Test mapping
 
@@ -137,10 +185,12 @@ Unit IDs are `AC-GEN-05N`, e2e `AC-GEN-15N`, per AGENTS.md §5.
 | Self-demotion refused, stored roles intact | `app/admin_test.go` | AC-GEN-051 |
 | Service principal and non-admins are not admin | `app/admin_test.go` | AC-GEN-052 |
 | Create rules: short password, duplicate email | `app/admin_test.go` | AC-GEN-053 |
+| Password write: target signed out, own session kept or revoked | `app/admin_test.go` | AC-GEN-054 |
 | Console redirect, 200 table, 403 for a viewer | `tests/e2e/admin_e2e.py` | AC-GEN-150 |
 | CSRF form create, then promote and increment | `tests/e2e/admin_e2e.py` | AC-GEN-151 |
 | Self-demotion 400, duplicate 409, two 403s | `tests/e2e/admin_e2e.py` | AC-GEN-152 |
 | Tool hidden, denied, then allowed as admin | `tests/e2e/admin_e2e.py` | AC-GEN-153 |
+| Set password: 403s, target signed out, own kept or revoked, 400s | `tests/e2e/admin_e2e.py`, `admin_password_checks.py` | AC-GEN-154 |
 
 ## Assumptions
 
@@ -176,8 +226,8 @@ in this one.
 
 ## CI/CD Gate
 
-AC-GEN-050..053 run in the **unit** job: `tests/run.sh` invokes
-`go test ./...`, which carries `app/admin_test.go`. AC-GEN-150..153 run in
+AC-GEN-050..054 run in the **unit** job: `tests/run.sh` invokes
+`go test ./...`, which carries `app/admin_test.go`. AC-GEN-150..154 run in
 the **e2e** tier through `tests/e2e/admin_e2e.py`; the driver builds and starts
 the binary itself, so it runs in `bash tests/run.sh --with-e2e` on a host with
 Go. The GitHub e2e job has Docker but no Go toolchain, so it runs the image

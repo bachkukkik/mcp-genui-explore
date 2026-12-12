@@ -1,11 +1,15 @@
-// Unit coverage for in-app role administration (PRD 11, AC-GEN-050..053):
+// Unit coverage for in-app role administration (PRD 11, AC-GEN-050..054):
 // the role vocabulary, the lockout guard that keeps one administrator, the
-// admin-only predicate that excludes the static service principal, and the
-// create rule behind the console's 409.
+// admin-only predicate that excludes the static service principal, the create
+// rule behind the console's 409, and the password write behind recovery.
 package main
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
+	"log"
+	"strings"
 	"testing"
 )
 
@@ -143,5 +147,129 @@ func TestCreateManagedUser(t *testing.T) {
 	if _, err := store.createManagedUser("new@example.test", "long-enough-123",
 		[]Role{roleOperator}); !errors.Is(err, errConflict) {
 		t.Fatalf("duplicate email err = %v, want errConflict", err)
+	}
+}
+
+// AC-GEN-054: an admin sets any user's password, its own included. The write
+// is server-side and the old password stops working. One rule governs
+// sessions: another user's reset always rotates that user's token key, so a
+// token minted before it stops resolving, while the actor's own reset keeps its
+// session unless revokeSelf asks otherwise. Short and unknown ids are refused,
+// and neither the log line nor the user JSON carries a value.
+func TestSetPassword(t *testing.T) {
+	t.Log("AC-GEN-054: another user is signed out, self kept unless revoked")
+	store, _ := testIdentity(t)
+	admin, err := store.createUser("admin-pw@example.test", "admin-pw-1234",
+		[]Role{roleAdmin})
+	if err != nil {
+		t.Fatalf("create admin: %v", err)
+	}
+	target, err := store.createUser("target-pw@example.test", "target-pw-1234",
+		[]Role{roleViewer})
+	if err != nil {
+		t.Fatalf("create target: %v", err)
+	}
+	mint := func(id string) string {
+		t.Helper()
+		record, err := store.app.FindRecordById(usersCollection, id)
+		if err != nil {
+			t.Fatalf("load %s: %v", id, err)
+		}
+		token, err := record.NewAuthToken()
+		if err != nil {
+			t.Fatalf("mint %s: %v", id, err)
+		}
+		return token
+	}
+	targetToken := mint(target.ID)
+	adminToken := mint(admin.ID)
+
+	err = store.setPassword(target.ID, "short", false)
+	if !errors.Is(err, errBadInput) {
+		t.Fatalf("short password err = %v, want errBadInput", err)
+	}
+	err = store.setPassword("missing", "long-enough-5678", false)
+	if !errors.Is(err, errNotFound) {
+		t.Fatalf("unknown id err = %v, want errNotFound", err)
+	}
+
+	var logged strings.Builder
+	reset := func(id, password string, revoke bool) (*user, error) {
+		var buf bytes.Buffer
+		previous := log.Writer()
+		log.SetOutput(&buf)
+		updated, err := applyPassword(store, admin, id, password, revoke)
+		log.SetOutput(previous)
+		logged.WriteString(buf.String())
+		return updated, err
+	}
+	// Another user's row: revokeSelf is ignored, so the reset signs it out.
+	updated, err := reset(target.ID, "target-pw-5678", false)
+	if err != nil {
+		t.Fatalf("applyPassword: %v", err)
+	}
+	if updated.Email != target.Email {
+		t.Fatalf("updated = %+v, want %s", updated, target.Email)
+	}
+	// The actor's own row: the session is kept unless asked otherwise.
+	if _, err := reset(admin.ID, "admin-pw-5678", false); err != nil {
+		t.Fatalf("applyPassword for self: %v", err)
+	}
+
+	record, err := store.app.FindRecordById(usersCollection, target.ID)
+	if err != nil {
+		t.Fatalf("reload target: %v", err)
+	}
+	if !record.ValidatePassword("target-pw-5678") ||
+		record.ValidatePassword("target-pw-1234") {
+		t.Fatal("old password still valid or new password not stored")
+	}
+	if _, err := store.userFromToken(targetToken); !errors.Is(err,
+		errNotFound) {
+		t.Fatalf("another user's pre-change token still resolves: %v", err)
+	}
+	if _, err := store.userFromToken(adminToken); err != nil {
+		t.Fatalf("actor's own pre-change token rejected: %v", err)
+	}
+	adminRecord, err := store.app.FindRecordById(usersCollection, admin.ID)
+	if err != nil {
+		t.Fatalf("reload admin: %v", err)
+	}
+	if !adminRecord.ValidatePassword("admin-pw-5678") {
+		t.Fatal("admin's own password not set")
+	}
+
+	// The same actor, now asking for its own sign-out.
+	if _, err := reset(admin.ID, "admin-pw-9012", true); err != nil {
+		t.Fatalf("applyPassword with revoke: %v", err)
+	}
+	if _, err := store.userFromToken(adminToken); !errors.Is(err,
+		errNotFound) {
+		t.Fatalf("revoked actor's token still resolves: %v", err)
+	}
+	if _, err := store.userFromToken(mint(admin.ID)); err != nil {
+		t.Fatalf("token minted after the revoke rejected: %v", err)
+	}
+
+	want := "identity: admin admin-pw@example.test set password for " +
+		"target-pw@example.test (sessions revoked: true)"
+	if !strings.Contains(logged.String(), want) {
+		t.Fatalf("log = %q, want %q", logged.String(), want)
+	}
+	kept := "identity: admin admin-pw@example.test set password for " +
+		"admin-pw@example.test (sessions revoked: false)"
+	if !strings.Contains(logged.String(), kept) {
+		t.Fatalf("log = %q, want %q", logged.String(), kept)
+	}
+	encoded, err := json.Marshal(adminJSON(updated))
+	if err != nil {
+		t.Fatalf("marshal user: %v", err)
+	}
+	for _, value := range []string{"target-pw-5678", "admin-pw-5678",
+		"admin-pw-9012"} {
+		if strings.Contains(logged.String(), value) ||
+			strings.Contains(string(encoded), value) {
+			t.Fatalf("password %q leaked into the log or JSON", value)
+		}
 	}
 }

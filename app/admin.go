@@ -1,15 +1,16 @@
 // In-app role administration (PRD 11): a deployment with no shell (Dokploy)
 // still needs one way to create users and assign roles. One admin-only
 // surface, three faces — the /admin page, the /api/admin JSON API and the MCP
-// tool — and one write path, applyRoles. Every write is a server-side
-// app.Save, so the users collection rules that forbid a REST role write
-// (identity_guard.go) stay exactly as they are.
+// tool — and one write path per noun, applyRoles and applyPassword. Every
+// write is a server-side app.Save, so the users collection rules that forbid a
+// REST role write (identity_guard.go) stay exactly as they are.
 package main
 
 import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"net/url"
 	"sort"
@@ -48,8 +49,8 @@ func newAdminServer(store *identityStore, auth *authenticator,
 	return &adminServer{store: store, auth: auth, data: data}
 }
 
-// register attaches all eight routes. The page, the forms and the JSON API
-// never share a method plus shape, so the mux patterns stay distinct.
+// register attaches every route. The page, the forms and the JSON API never
+// share a method plus shape, so the mux patterns stay distinct.
 func (a *adminServer) register(se *core.ServeEvent) {
 	se.Router.GET("/admin", serve(a.page))
 	se.Router.POST("/admin/users", serve(a.createForm))
@@ -59,6 +60,8 @@ func (a *adminServer) register(se *core.ServeEvent) {
 	se.Router.PUT("/api/admin/users/{id}/roles", serve(a.rolesAPI))
 	se.Router.POST("/admin/users/{id}/tenant", serve(a.tenantForm))
 	se.Router.PUT("/api/admin/users/{id}/tenant", serve(a.tenantAPI))
+	se.Router.POST("/admin/users/{id}/password", serve(a.passwordForm))
+	se.Router.PUT("/api/admin/users/{id}/password", serve(a.passwordAPI))
 }
 
 // adminOnly reports whether a principal may administer users: a real user
@@ -113,6 +116,34 @@ func applyRoles(store *identityStore, actor *user, id string,
 	return store.setRoles(id, roles)
 }
 
+// applyPassword is the one password-write path. It takes the same id/actor
+// rules as applyRoles but no self guard: an admin resetting its own password
+// is the recovery path for a lost one on a host with no shell.
+//
+// One rule governs sessions: you keep the session you are using, and anyone
+// else whose password you reset is signed out. A reset of another user always
+// rotates that user's token key, so revokeSelf counts only for the actor's
+// own row. The log line names actor, target and whether sessions ended, never
+// the value.
+func applyPassword(store *identityStore, actor *user, id string,
+	password string, revokeSelf bool) (*user, error) {
+
+	if actor == nil || id == "" {
+		return nil, errNotFound
+	}
+	target, err := store.userByID(id)
+	if err != nil {
+		return nil, errNotFound
+	}
+	keepSession := id == actor.ID && !revokeSelf
+	if err := store.setPassword(id, password, keepSession); err != nil {
+		return nil, err
+	}
+	log.Printf("identity: admin %s set password for %s (sessions revoked: %t)",
+		actor.Email, target.Email, !keepSession)
+	return target, nil
+}
+
 // --- store ---------------------------------------------------------------
 
 // allUsers lists every user in email order.
@@ -140,6 +171,34 @@ func (s *identityStore) setRoles(id string, roles []Role) (*user, error) {
 		return nil, err
 	}
 	return userFromRecord(record), nil
+}
+
+// setPassword replaces one existing user's password, server-side.
+// PocketBase's Record.SetPassword rotates the auth token key, which ends every
+// PocketBase auth token that user holds — browser cookie sessions and bearer
+// calls to /mcp alike. That is the default here, because a reset must be able
+// to sign out a stolen session. keepSession writes the key back in a second
+// Save, so the caller's own session survives its password change; OAuth tokens
+// in oauth_tokens and Slack identity links are independent of the key and
+// outlive either choice.
+func (s *identityStore) setPassword(id, password string, keepSession bool) error {
+	if id == "" || len(password) < minPasswordLen {
+		return errBadInput
+	}
+	record, err := s.app.FindRecordById(usersCollection, id)
+	if err != nil {
+		return errNotFound
+	}
+	tokenKey := record.TokenKey()
+	record.SetPassword(password)
+	if err := s.app.Save(record); err != nil {
+		return err
+	}
+	if !keepSession {
+		return nil
+	}
+	record.Set(core.FieldNameTokenKey, tokenKey)
+	return s.app.Save(record)
 }
 
 // tenantChoice validates an assignment: empty clears it, anything else must
@@ -317,6 +376,36 @@ func (a *adminServer) rolesForm(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/admin", http.StatusSeeOther)
 }
 
+// passwordForm resets one row's password. The two fields must match; a short
+// password is the store's errBadInput. Only the actor's own row renders the
+// sign-out checkbox, and only for that row is the flag read. Success returns
+// to the list so the page never carries the value back.
+func (a *adminServer) passwordForm(w http.ResponseWriter, r *http.Request) {
+	actor, ok := a.formActor(w, r)
+	if !ok {
+		return
+	}
+	password := r.PostForm.Get("password")
+	if password != r.PostForm.Get("confirm") {
+		renderMessage(w, http.StatusBadRequest, "Passwords do not match",
+			"Enter the same new password in both fields.")
+		return
+	}
+	revoke := r.PostForm.Get("revoke_sessions") != ""
+	_, err := applyPassword(a.store, actor, r.PathValue("id"), password, revoke)
+	switch {
+	case errors.Is(err, errBadInput):
+		renderMessage(w, http.StatusBadRequest, "Password too short",
+			"The new password must be at least 12 characters.")
+		return
+	case err != nil:
+		renderMessage(w, http.StatusNotFound, "No such user",
+			"That user does not exist.")
+		return
+	}
+	http.Redirect(w, r, "/admin", http.StatusSeeOther)
+}
+
 // tenantForm saves one row's tenant select. The value must be a configured
 // slug or empty; the store write is this server's own app.Save, which is how
 // a non-superuser REST write is refused while the console still works.
@@ -476,4 +565,37 @@ func (a *adminServer) rolesAPI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, adminJSON(updated))
+}
+
+// passwordAPI resets one user's password (AC-GEN-154). A reset of another user
+// always ends that user's sessions; `revoke_sessions` applies to the caller's
+// own row only and defaults to false. The response carries the user's id and
+// email only — never the password.
+func (a *adminServer) passwordAPI(w http.ResponseWriter, r *http.Request) {
+	actor, ok := a.resolve(w, r)
+	if !ok {
+		return
+	}
+	var body struct {
+		Password       string `json:"password"`
+		RevokeSessions bool   `json:"revoke_sessions"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeJSONError(w, http.StatusBadRequest, "invalid json body")
+		return
+	}
+	updated, err := applyPassword(a.store, actor.account(), r.PathValue("id"),
+		body.Password, body.RevokeSessions)
+	switch {
+	case errors.Is(err, errBadInput):
+		writeJSONError(w, http.StatusBadRequest,
+			"password must be at least 12 characters")
+		return
+	case err != nil:
+		writeJSONError(w, http.StatusNotFound, "no such user")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"id": updated.ID, "email": updated.Email,
+	})
 }

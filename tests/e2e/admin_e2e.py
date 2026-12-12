@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""E2E — in-app role administration (PRD 11, AC-GEN-150..153).
+"""E2E — in-app role administration (PRD 11, AC-GEN-150..154).
 
 The /admin console, its CSRF forms, the /api/admin JSON API and the
 `set_user_roles` MCP tool, driven against a real server.
@@ -28,6 +28,7 @@ import urllib.parse
 import urllib.request
 
 import pb_auth
+from admin_password_checks import check_154
 from instance_helpers import instance_of
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -92,6 +93,11 @@ def form(values):
 
 def hidden(body):
     return dict(HIDDEN.findall(body))
+
+
+def csrf_of(jar):
+    """The double-submit token this browser already holds."""
+    return next((c.value for c in jar if c.name == "genui_csrf"), "")
 
 
 def login(email, password):
@@ -286,6 +292,18 @@ def ac_gen_153(admin_token, viewer_token):
           f"admin tools include set_user_roles, call -> {text_of(result)!r}")
 
 
+def ac_gen_154(admin_opener, admin_jar, admin_token, viewer_token):
+    """Password administration; the cases live in a module for the size cap."""
+    admin_id = user_id(admin_token, ADMIN_EMAIL)
+    viewer_id = user_id(admin_token, VIEWER_EMAIL)
+    check_154(send, form, hidden, client, login, api, rpc, csrf_of, check,
+              admin={"id": admin_id, "email": ADMIN_EMAIL,
+                     "password": ADMIN_PASSWORD, "token": admin_token,
+                     "opener": admin_opener, "jar": admin_jar},
+              viewer={"id": viewer_id, "email": VIEWER_EMAIL,
+                      "password": VIEWER_PASSWORD, "token": viewer_token})
+
+
 def stop(server):
     """Terminate the driver's own server and delete its throwaway data dir."""
     proc, tmp, log = server
@@ -329,6 +347,7 @@ def main():
         ac_gen_151(admin_opener, admin_token, viewer_token)
         ac_gen_152(admin_token, viewer_token, admin_id)
         ac_gen_153(admin_token, viewer_token)
+        ac_gen_154(admin_opener, admin_jar, admin_token, viewer_token)
     finally:
         if server is not None:
             stop(server)

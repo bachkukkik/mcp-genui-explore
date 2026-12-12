@@ -1,6 +1,6 @@
 # mcp-genui-explore — Product Requirements Document
 
-> Version: 0.6.0
+> Version: 0.6.1
 > Date: 2026-12-12
 > Status: **Draft** — exploration charter, not a shipping contract
 > Knowledge Base: `kb/`
@@ -83,3 +83,4 @@ encodes the tier, per the table above.
 | 0.5.1 | 2026-12-12 | Repository renamed to mcp-genui-explore (module path, image tag, docs). Live hostnames and the Fly app name keep the old name. |
 | 0.5.2 | 2026-12-12 | Fly app torn down; fly.toml now targets the mcp-genui-explore app (undeployed); docs mark the Fly host as historical. |
 | 0.6.0 | 2026-12-12 | Per-card instances replace the single shared counter: each shown card keeps its own state, a card can attach to an existing instance, a mind-link card moves both halves in one update, and the own web page follows its card over a live stream (PRD 02 AC-GEN-060..064, 160..166; docs/13). |
+| 0.6.1 | 2026-12-12 | Admin console and API can set a user password (PRD 11 AC-GEN-054, 154): setting another user's password signs that user out; an admin keeps their own session unless they ask to sign out. |

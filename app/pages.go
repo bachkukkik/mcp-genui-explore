@@ -45,8 +45,9 @@ type roleBox struct {
 	Checked bool
 }
 
-// adminRow is one user in the console, with its own roles form and — in
-// remote data mode — its own tenant select.
+// adminRow is one user in the console, with its own roles form, its own
+// set-password form — which offers the sign-out checkbox on the actor's own
+// row only — and, in remote data mode, its own tenant select.
 type adminRow struct {
 	ID     string
 	Email  string
@@ -137,6 +138,17 @@ var (
 {{range $row.Boxes}}<label class="box"><input type="checkbox" name="roles"
  value="{{.Role}}"{{if .Checked}} checked{{end}}> {{.Role}}</label>{{end}}
 <button type="submit">Save roles</button>
+</form></td>
+<td><form method="post" action="/admin/users/{{$row.ID}}/password">
+<input type="hidden" name="csrf" value="{{$.CSRF}}">
+<label>New password <input type="password" name="password" required
+ minlength="12" autocomplete="new-password"></label>
+<label>Confirm <input type="password" name="confirm" required
+ minlength="12" autocomplete="new-password"></label>
+{{if $row.Self}}<label><input type="checkbox" name="revoke_sessions"
+ value="1"> Sign out all my sessions (including this one)</label>
+{{else}}<small>Signs this user out everywhere.</small>{{end}}
+<button type="submit">Set password</button>
 </form></td>
 {{if $.Tenants}}<td><form method="post"
  action="/admin/users/{{$row.ID}}/tenant">

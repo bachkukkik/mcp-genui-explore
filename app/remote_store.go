@@ -17,7 +17,7 @@ import (
 	"net/http"
 	"sync"
 
-	"github.com/bachkukkik/mcp-genui-explorer/genui"
+	"github.com/bachkukkik/mcp-genui-explore/genui"
 )
 
 const (

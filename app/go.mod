@@ -1,4 +1,4 @@
-module github.com/bachkukkik/mcp-genui-explorer
+module github.com/bachkukkik/mcp-genui-explore
 
 go 1.27
 

@@ -1,4 +1,4 @@
-# Agent Instructions — mcp-genui-explorer
+# Agent Instructions — mcp-genui-explore
 
 > **This file is the single source of agent instructions for every harness.**
 > `CLAUDE.md` and `.github/copilot-instructions.md` are **symlinks** to this

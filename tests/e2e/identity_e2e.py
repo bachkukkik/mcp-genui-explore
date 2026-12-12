@@ -25,7 +25,7 @@ import rbac_checks
 import slack_helpers
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-IMAGE = os.environ.get("GENUI_IMAGE", "mcp-genui-explorer:e2e")
+IMAGE = os.environ.get("GENUI_IMAGE", "mcp-genui-explore:e2e")
 CONTAINER = os.environ.get("GENUI_IDENTITY_CONTAINER", "genui-identity-e2e")
 BASE = os.environ.get("GENUI_IDENTITY_BASE_URL", "http://127.0.0.1:18091")
 STATIC_TOKEN = "identity-e2e-token"

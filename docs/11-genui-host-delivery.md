@@ -27,7 +27,7 @@ host-specific defects that no local test can reach.
 | Item | Value |
 |---|---|
 | Platform | Dokploy compose, project `mcp-genui-explorer`, stack `genui` |
-| Source | GitHub `bachkukkik/mcp-genui-explorer`, branch `main`, auto-deploy |
+| Source | GitHub `bachkukkik/mcp-genui-explore` (renamed from `mcp-genui-explorer`), branch `main`, auto-deploy |
 | Public host | `https://mcp-genui-kmchze-bbfda1.bachkukkik.com` |
 | Edge | Cloudflare in front of the Dokploy host |
 | Environment | `MCP_BEARER_TOKEN`, `SLACK_SIGNING_SECRET` (values in Dokploy only) |

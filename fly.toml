@@ -1,4 +1,5 @@
 # Fly.io — the same image as docker compose (PRD 01 P6).
+# Fly app name kept: live service, URL = OAuth audience; repo mcp-genui-explore
 app = "mcp-genui-explorer"
 primary_region = "sin"
 

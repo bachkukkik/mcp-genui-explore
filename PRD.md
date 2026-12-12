@@ -1,7 +1,7 @@
-# mcp-genui-explorer — Product Requirements Document
+# mcp-genui-explore — Product Requirements Document
 
-> Version: 0.5.0
-> Date: 2026-12-10
+> Version: 0.5.1
+> Date: 2026-12-12
 > Status: **Draft** — exploration charter, not a shipping contract
 > Knowledge Base: `kb/`
 
@@ -11,7 +11,7 @@
 
 This repository is the **real deployment repository** — the codebase the engineering team builds, tests, and ships to production.
 
-**Brand:** mcp-genui-explorer. Tagline: One GenUI, every host, near-zero
+**Brand:** mcp-genui-explore. Tagline: One GenUI, every host, near-zero
 idle cost.
 
 ## Funnel Position
@@ -80,3 +80,4 @@ encodes the tier, per the table above.
 | 0.3.0 | 2026-12-10 | PRD 08 (identity & RBAC): per-surface identity, the built-in OAuth 2.1 authorization server for MCP hosts, one `authorize()` gate, Slack account binding, and removal of the `?key=` token fallback. |
 | 0.4.0 | 2026-12-10 | PRD 11 (role administration): an admin-only `/admin` console, `/api/admin` JSON API and `set_user_roles` MCP tool, all writing roles through one guarded path. |
 | 0.5.0 | 2026-12-10 | Template conversion: the Python demo service is removed; the test tiers name the Go binary, the Vite UI and the Python e2e drivers; PRD 02 literals (port, test files) match the code. |
+| 0.5.1 | 2026-12-12 | Repository renamed to mcp-genui-explore (module path, image tag, docs). Live hostnames and the Fly app name keep the old name. |

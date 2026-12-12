@@ -1,4 +1,4 @@
-// mcp-genui-explorer — one binary: PocketBase for auth and data, an MCP server
+// mcp-genui-explore — one binary: PocketBase for auth and data, an MCP server
 // at /mcp that ships an A2UI v1.0 surface as an MCP App, the same renderer
 // bundled at / for our own web UI, and the OAuth 2.1 authorization server that
 // gives each MCP host a per-user token (PRD 08).
@@ -23,7 +23,7 @@ import (
 	"github.com/pocketbase/pocketbase"
 	"github.com/pocketbase/pocketbase/core"
 
-	"github.com/bachkukkik/mcp-genui-explorer/genui"
+	"github.com/bachkukkik/mcp-genui-explore/genui"
 )
 
 const (

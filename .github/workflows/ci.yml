@@ -1,4 +1,4 @@
-# CI Pipeline — mcp-genui-explorer
+# CI Pipeline — mcp-genui-explore
 #
 # Local-first (AGENTS.md §6): run the unit / integration / secret-scan / doctrine
 # jobs green under `act` before opening a PR. The e2e job builds and starts a

@@ -38,7 +38,7 @@ from pb_auth import (
 )
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-IMAGE = os.environ.get("GENUI_IMAGE", "mcp-genui-explorer:e2e")
+IMAGE = os.environ.get("GENUI_IMAGE", "mcp-genui-explore:e2e")
 CONTAINER = os.environ.get("GENUI_CONTAINER", "genui-e2e")
 BASE = os.environ.get("GENUI_BASE_URL", "http://127.0.0.1:18090")
 TOKEN = "e2e-token"
@@ -184,7 +184,7 @@ def ac_gen_012_surface():
     )
     check(
         "AC-GEN-012",
-        initialized["serverInfo"]["name"] == "mcp-genui-explorer",
+        initialized["serverInfo"]["name"] == "mcp-genui-explore",
         f"initialize -> {initialized['protocolVersion']} "
         f"({initialized['serverInfo']['name']} {initialized['serverInfo']['version']})",
     )

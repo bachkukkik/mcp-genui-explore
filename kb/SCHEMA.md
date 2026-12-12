@@ -7,7 +7,7 @@
 
 ## Domain
 
-The **mcp-genui-explorer** repo: one Go binary that embeds PocketBase and
+The **mcp-genui-explore** repo: one Go binary that embeds PocketBase and
 serves a generative-UI (GenUI) app to claude.ai, Open WebUI, Slack and its own
 web UI over MCP, with A2UI as the payload format. Specifically —
 

@@ -1,4 +1,4 @@
-# mcp-genui-explorer
+# mcp-genui-explore
 
 > One Go binary with embedded PocketBase that serves an MCP + A2UI generative-UI
 > app to claude.ai, Open WebUI, Slack and its own web UI. Self-hostable on
@@ -41,8 +41,8 @@ instruction.
 
 ```bash
 # Clone and set up
-git clone https://github.com/bachkukkik/mcp-genui-explorer.git
-cd mcp-genui-explorer
+git clone https://github.com/bachkukkik/mcp-genui-explore.git
+cd mcp-genui-explore
 
 # Start the app (Go + PocketBase; the image builds ui/ then the binary)
 docker compose up -d --build

@@ -27,3 +27,4 @@
 | 2026-12-10 | update | index.md | Catalog rebuilt: 11 concepts, 4 entities, 2 comparisons, 9 raw sources, 17 pages total; backfilled the two 2026-11-15 raw sources that were never catalogued; stats corrected from the stale 3/1/1/3/5 |
 | 2026-12-10 | lint | kb/ | 13 checks, 1 finding: raw/articles/potato-pyramid-codified-guardrails-research.md records a sha256 matching no body convention (it repeats the transcript's hash); raw/ is add-only, so the remedy is archive + re-ingest — logged, not fixed |
 | 2026-12-10 | update | concepts/karpathy-coding-guidelines.md | Wording: the discardable-artifact clause points at funnel stage 1 instead of the gitignored directory path; no claim changed |
+| 2026-12-12 | update | kb/SCHEMA.md | project renamed to mcp-genui-explore; live hostnames unchanged |

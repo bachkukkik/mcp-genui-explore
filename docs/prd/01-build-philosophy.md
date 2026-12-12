@@ -8,7 +8,7 @@
 
 ## Context
 
-`mcp-genui-explorer` explores generative UI: interface a model composes at
+`mcp-genui-explore` explores generative UI: interface a model composes at
 request time, instead of interface a developer compiles ahead of time. The
 exploration renders the same generated UI for real in four places — Open WebUI,
 claude.ai, Slack, and our own web UI — so the claim "this format travels" is

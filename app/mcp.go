@@ -13,7 +13,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/bachkukkik/mcp-genui-explorer/genui"
+	"github.com/bachkukkik/mcp-genui-explore/genui"
 )
 
 const (
@@ -28,7 +28,7 @@ const (
 // that same principal, so a tool argument can never select a tenant.
 func newMCPServer(data *dataPlane, page string, p *principal, ids *identityStore) *mcp.Server {
 	server := mcp.NewServer(&mcp.Implementation{
-		Name:    "mcp-genui-explorer",
+		Name:    "mcp-genui-explore",
 		Title:   "GenUI Explorer",
 		Version: version,
 	}, nil)

@@ -1,4 +1,4 @@
-# Docker Compose — mcp-genui-explorer
+# Docker Compose — mcp-genui-explore
 #
 # No `ports:` mapping is tracked (AC-GEN-006): host access is a per-deployment
 # opt-in through the gitignored docker-compose.override.yml.

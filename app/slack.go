@@ -21,7 +21,7 @@ import (
 
 	"github.com/pocketbase/pocketbase/core"
 
-	"github.com/bachkukkik/mcp-genui-explorer/genui"
+	"github.com/bachkukkik/mcp-genui-explore/genui"
 )
 
 const (

@@ -22,7 +22,7 @@ beside the host results.
 
 | Item | Value |
 |---|---|
-| Commit | `fd14e71` on `main`; denial UX re-verified on `99f28c0`; role admin and the Open WebUI viewer path on `b7b8bd6` |
+| Commit | `fd14e71` on `main`; denial UX re-verified on `99f28c0`; role admin and the Open WebUI viewer path on `b7b8bd6`; admin password reset on `af01e64` |
 | Dokploy | stack `genui`, `https://mcp-genui-kmchze-bbfda1.bachkukkik.com` |
 | Fly (historical) | `https://mcp-genui-explorer.fly.dev`, `shared-cpu-1x` 256 MB, auto-stop, 1 GB volume, region `sin`; torn down 2026-12-12 |
 | Identity store | PocketBase `users`, roles `viewer` / `operator` / `admin` |
@@ -123,6 +123,33 @@ path is historical: the app was torn down 2026-12-12, so no machine remains to
 exec into. Dokploy offers no exec path at all, which is why role
 administration is in-app (PRD 11).
 
+### Admin password reset (af01e64)
+
+The bootstrap admin password sat in an agent scratch directory that gets
+pruned, so it was lost, and the production host has no way to mint a new one:
+Dokploy runs the `scratch` image with no shell, and the Fly `machine exec`
+path is gone with the app. Recovery therefore lives in the console, which
+already holds the `adminOnly` gate that role administration uses.
+
+| Face | Call |
+|---|---|
+| Console | per-row form, `POST /admin/users/{id}/password`, CSRF token |
+| API | `PUT /api/admin/users/{id}/password`, `{password, revoke_sessions?}` |
+
+One rule governs sessions: resetting another user's password always signs
+that user out everywhere. PocketBase rotates the target's auth token key on
+every password change, and the rotation invalidates each PocketBase token the
+user holds, both the browser cookie session and bearer calls to `/mcp`. An
+admin who sets their own password keeps the running session, unless they tick
+*Sign out all my sessions (including this one)* on their own row. Only that row
+carries the box; every other row reads *Signs this user out everywhere.*
+
+OAuth access and refresh tokens in `oauth_tokens` and Slack identity links are
+independent of the token key, so a reset leaves them alive and a chat connector
+keeps working after the password changes. Neither face echoes, logs or returns
+the value; both answer with `id` and `email` only. The unit case is AC-GEN-054
+and the e2e case AC-GEN-154.
+
 ## Verification
 
 ```bash
@@ -164,6 +191,37 @@ Manual host checks:
 - Admin: sign in at `/admin`, create a user with a role; in remote data mode
   also set that user's tenant from the select (PRD 11, PRD 02).
 
+Admin password recovery, on the live host:
+
+```bash
+# Each password is a mode-0600 file in the gitignored .credentials/ directory.
+# No command prints it; no value belongs in this repo.
+ADMIN=.credentials/mcp-genui-explore-admin
+VIEWER=.credentials/mcp-genui-explore-viewer
+ADMIN_EMAIL=${GENUI_ADMIN_EMAIL:?set the admin account address}
+
+login() {  # $1 identity, $2 file holding that account's password
+  curl -fsS -X POST \
+    "$GENUI_URL/api/collections/users/auth-with-password" \
+    -H 'Content-Type: application/json' \
+    -d "{\"identity\":\"$1\",\"password\":\"$(cat "$2")\"}" \
+  | python3 -c 'import json,sys; print(json.load(sys.stdin)["token"])'
+}
+
+ADMIN_TKN=$(login "$ADMIN_EMAIL" "$ADMIN")
+VIEWER_TKN=$(login viewer@genui.test "$VIEWER")
+
+curl -s -o /dev/null -w '%{http_code}\n' \
+  -H "Authorization: Bearer $ADMIN_TKN" "$GENUI_URL/api/admin/users"
+curl -s -o /dev/null -w '%{http_code}\n' \
+  -H "Authorization: Bearer $VIEWER_TKN" "$GENUI_URL/api/admin/users"
+```
+
+Expect `200` for the admin and `403` for the viewer, with no password in
+either response. In the browser: `/admin` lists the users, the admin's own row
+carries the sign-out box, every other row carries the hint, and a form submit
+returns to `/admin` with the value absent from the page.
+
 ## What Works
 
 - Both hosts served the protected-resource and authorization-server metadata
@@ -196,6 +254,27 @@ Manual host checks:
   `/` from the same session.
 - One PocketBase counter row backs every surface of a deployment; a Slack click
   shows up on the next claude.ai render.
+- On the 2026-12-12 `af01e64` deploy, `/admin` listed two users, the admin's
+  own row carried the sign-out box and the other row carried the hint *Signs
+  this user out everywhere.*
+- The admin set the viewer's password through that row form: the page returned
+  to `/admin`, the typed value appeared nowhere on it, and the admin session
+  still answered `GET /api/admin/users` 200.
+- The viewer signed in with the new password (200 through
+  `auth-with-password`), saw only `genui_action`, `show_genui_card` and
+  `show_mindlink_card`, got its own instance at Count 0, was refused
+  `not authorized: counter.act needs role operator` on `genui_action`, and
+  `GET /api/admin/users` answered 403.
+- The admin set its own password with the box unticked: the same browser
+  session kept answering 200, a fresh sign-in with the new password answered
+  200, `tools/list` still carried `set_user_roles` and `show_ops_card`, and
+  `genui_action` moved a card 0 -> 1.
+- Both new passwords live as mode-0600 files in the gitignored `.credentials/`
+  directory (`mcp-genui-explore-admin`, `mcp-genui-explore-viewer`), and no run
+  prints them.
+- The admin's claude.ai connector and Open WebUI 0.14 grant survived the
+  password change: each rendered a new card and one click incremented it,
+  because OAuth tokens are not PocketBase session tokens.
 
 ## What Fails
 
@@ -211,6 +290,10 @@ Manual host checks:
   green against two stock PocketBase tenants this build started, but no real
   PocketHost instance has run the client, so that tier's cold start, request
   limits and pricing behaviour are unmeasured.
+- **Sign-out box and password API unexercised on the live host** — the
+  checkbox and `PUT /api/admin/users/{id}/password` have AC-GEN-054 and
+  AC-GEN-154 behind them, but the 2026-12-12 run ticked no box and called no
+  API path.
 
 ## Resolution
 
@@ -226,13 +309,18 @@ Manual host checks:
   the tenant comes only from the authenticated user's `users.tenant` record,
   and AC-GEN-201/202 verify two stock PocketBase tenants locally. Running it
   against a real PocketHost instance is the remaining step.
+- The next live run closes the last gap: tick the box on the admin's own row
+  and reload to confirm the session ends, or send the `PUT` with
+  `revoke_sessions: true` and confirm the old token no longer reads
+  `/api/admin/users`. Both paths already run in the automated tiers.
 
 ## Verdict
 
 **Partial.** All four surfaces authenticate their own user and enforce the role
-gate on the wire, and in-app role administration now covers the Dokploy stack
-with no shell, so AC-GEN-041 has its second user. Two items stay open: remote
-data tenancy is implemented and verified locally against stock PocketBase
+gate on the wire, in-app role administration covers the Dokploy stack with no
+shell, so AC-GEN-041 has its second user, and the same console recovers a lost
+admin password on that shell-less host. Two items stay open: remote data
+tenancy is implemented and verified locally against stock PocketBase
 tenants but not yet against a real PocketHost instance, and Open WebUI's
 per-user authorization is a host property — each account authorizes once and an
 OAuth 2.1 tool cannot be a default tool.

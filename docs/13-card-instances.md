@@ -29,6 +29,7 @@ Dokploy host `https://mcp-genui-kmchze-bbfda1.bachkukkik.com`.
 | Item | Value |
 |---|---|
 | Source | `main` at `639dbf0`, deployed 2026-12-12 |
+| Re-run | `main` at `af01e64`, same host and stack, 2026-12-12 |
 | Go | 1.27, `go test ./...` in `app/` |
 | Hosts exercised | MCP, Slack, Open WebUI 0.14, claude.ai, own page |
 | Host limits | Slack has no bot token; no push into an MCP App iframe |
@@ -55,6 +56,15 @@ Dokploy host `https://mcp-genui-kmchze-bbfda1.bachkukkik.com`.
 | own page | Slack click 2 -> 3 | the already-open tab reads 3, no reload |
 | own page | 'New mind-link card', Bump left | `44d2psm7ssmpp1s` 0/0, then 1/1 |
 | any | a card shown before `639dbf0` | no instance id; a click is an error |
+| any | the whole matrix re-run on `af01e64` | same counts on all five hosts |
+
+The whole matrix ran a second time on `af01e64` (the admin password commit) and
+returned the same results: own page new card at 0; Slack `/genui` 0 -> 1 after
+a click; Slack `/genui show <id>` on the web page's instance 0 -> 1, with the
+open web tab following to 1 and no reload; two web tabs 1 -> 2 with no reload;
+web mind-link 0/0 -> 1/1; Slack `/genui link` 0/0 -> 1/1; Open WebUI card
+0 -> 1 after its confirm prompt and mind-link 0/0 -> 1/1; claude.ai card
+0 -> 1 and mind-link 0/0 -> 1/1.
 
 ### The instance
 
@@ -101,9 +111,10 @@ next event carries absolute values, so it re-syncs.
 ### Slack
 
 `/genui` makes a new counter card, `/genui link` a new mind-link card and
-`/genui show <id>` the card that instance holds. The Block Kit button value
-carries the instance, and a click replaces that message in place, so a mind-link
-message shows both readouts moving together.
+`/genui show <id>` the card that instance holds. `/genui show` with an empty id
+makes a new counter card, by design, so the bare command keeps working. The
+Block Kit button value carries the instance, and a click replaces that message
+in place, so a mind-link message shows both readouts moving together.
 
 ## Verification
 
@@ -172,7 +183,8 @@ Manual, in the real hosts on 2026-12-12 (hand steps, not a script):
   reload, which is the own page's whole reason for the stream.
 - Every host exercised on the 2026-12-12 build handles both kinds: MCP answers
   a fresh instance per call, Slack posts a new card beside an old 42, Open WebUI
-  and claude.ai render both, and the own page links two tabs to one card.
+  and claude.ai render both, and the own page links two tabs to one card. The
+  full matrix re-ran on `af01e64` with the same counts.
 
 ## What Fails
 

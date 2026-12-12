@@ -28,10 +28,13 @@ const (
 	actionView = "view"
 	actionAct  = "act"
 
-	// appCounter is the gated example: view needs viewer, act needs operator.
+	// appCounter and appMindlink are the two gated card kinds: view needs
+	// viewer, act needs operator. A kind's slug is its catalogue row, so one
+	// name gates the card, its state row and its tools.
+	appCounter  = "counter"
+	appMindlink = "mindlink"
 	// appOps exists so hiding is demonstrable: admin-only for view and act.
-	appCounter = "counter"
-	appOps     = "ops"
+	appOps = "ops"
 
 	// accessTokenTTL and refreshTokenTTL are PRD 08's chosen lifetimes.
 	accessTokenTTL  = time.Hour

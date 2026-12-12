@@ -10,7 +10,10 @@ const (
 	Version10 = "1.0"
 
 	SurfaceID = "genui_card"
-	CatalogID = "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"
+	// MindlinkSurfaceID is the second surface: one card, two halves that move
+	// together.
+	MindlinkSurfaceID = "genui_mindlink"
+	CatalogID         = "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"
 
 	// A2UIMIME is the MIME type an MCP App host forwards into the renderer.
 	A2UIMIME = "application/a2ui+json"
@@ -21,8 +24,18 @@ const (
 	// ActionName is both the A2UI button event and the app-visible tool name.
 	ActionName = "genui_action"
 
-	CardTitle = "### GenUI Explorer"
-	RootPath  = "/"
+	// KindCounter and KindMindlink are both the `genui_state.kind` values and
+	// the app slugs the role gate reads. One card instance has one kind.
+	KindCounter  = "counter"
+	KindMindlink = "mindlink"
+
+	// OpIncrement and OpBump are the two state operations a card can ask for.
+	OpIncrement = "increment"
+	OpBump      = "bump"
+
+	CardTitle     = "### GenUI Explorer"
+	MindlinkTitle = "### GenUI Mind-link"
+	RootPath      = "/"
 )
 
 // CreateSurface starts a surface against a catalog.
@@ -100,12 +113,25 @@ type CountModel struct {
 	Count int `json:"count"`
 }
 
-func actionContext() map[string]any {
-	return map[string]any{"op": "increment", "step": 1}
+// MindlinkModel is the surface data model of the mind-link card: two halves a
+// single patch payload moves together.
+type MindlinkModel struct {
+	Left  int `json:"left"`
+	Right int `json:"right"`
 }
 
-// Card is the whole A2UI payload for the counter card at the given count.
-func Card(count int) []any {
+func actionContext(instance string) map[string]any {
+	return map[string]any{"instance": instance, "op": OpIncrement, "step": 1}
+}
+
+func bumpContext(instance, side string) map[string]any {
+	return map[string]any{"instance": instance, "op": OpBump, "side": side}
+}
+
+// Card is the whole A2UI payload for one counter instance at the given count.
+// The instance travels in the button context, so a host that shows two cards
+// sends each click back to its own card.
+func Card(instance string, count int) []any {
 	return []any{
 		CreateSurfaceMessage{
 			Version:       Version10,
@@ -115,7 +141,7 @@ func Card(count int) []any {
 			Version: Version10,
 			UpdateComponents: UpdateComponents{
 				SurfaceID:  SurfaceID,
-				Components: cardComponents(),
+				Components: cardComponents(instance),
 			},
 		},
 		UpdateDataModelMessage{
@@ -129,7 +155,7 @@ func Card(count int) []any {
 	}
 }
 
-func cardComponents() []Component {
+func cardComponents(instance string) []Component {
 	return []Component{
 		{ID: "root", Component: "Card", Child: "main_column"},
 		{ID: "main_column", Component: "Column", Children: []string{"title_text", "count_text", "increment_button"}},
@@ -144,7 +170,7 @@ func cardComponents() []Component {
 			Component: "Button",
 			Child:     "increment_button_text",
 			Variant:   "primary",
-			Action:    &Action{Event: Event{Name: ActionName, Context: actionContext()}},
+			Action:    &Action{Event: Event{Name: ActionName, Context: actionContext(instance)}},
 		},
 	}
 }
@@ -164,7 +190,96 @@ func CountUpdate(count int) []any {
 	}
 }
 
-// OpsSurfaceID is the admin-only surface's id, kept apart from the counter so
+// MindlinkCard is the whole A2UI payload for one mind-link instance. Both
+// halves are components of ONE card, so a single data-model patch reaches both
+// in every host: the realtime mind-link needs no second surface and no server
+// push.
+func MindlinkCard(instance string, left, right int) []any {
+	return []any{
+		CreateSurfaceMessage{
+			Version:       Version10,
+			CreateSurface: CreateSurface{SurfaceID: MindlinkSurfaceID, CatalogID: CatalogID},
+		},
+		UpdateComponentsMessage{
+			Version: Version10,
+			UpdateComponents: UpdateComponents{
+				SurfaceID:  MindlinkSurfaceID,
+				Components: mindlinkComponents(instance),
+			},
+		},
+		UpdateDataModelMessage{
+			Version: Version10,
+			UpdateDataModel: UpdateDataModel{
+				SurfaceID: MindlinkSurfaceID,
+				Path:      RootPath,
+				Value:     MindlinkModel{Left: left, Right: right},
+			},
+		},
+	}
+}
+
+// mindlinkComponents is a Row of two Cards, built only from the components the
+// shipped basic catalog really carries (Row, Card, Column, Text, Button).
+func mindlinkComponents(instance string) []Component {
+	return []Component{
+		{ID: "root", Component: "Card", Child: "mindlink_column"},
+		{ID: "mindlink_column", Component: "Column", Children: []string{"mindlink_title", "halves_row"}},
+		{ID: "mindlink_title", Component: "Text", Text: MindlinkTitle},
+		{ID: "halves_row", Component: "Row", Children: []string{"left_card", "right_card"}},
+		{ID: "left_card", Component: "Card", Child: "left_column"},
+		{ID: "left_column", Component: "Column", Children: []string{"left_readout", "left_button"}},
+		{ID: "left_readout", Component: "Text", Text: FunctionCall{
+			Call: "formatString",
+			Args: CallArgs{Value: "Left: ${/left}"},
+		}},
+		{ID: "left_button_text", Component: "Text", Text: "Bump left"},
+		{
+			ID:        "left_button",
+			Component: "Button",
+			Child:     "left_button_text",
+			Action:    &Action{Event: Event{Name: ActionName, Context: bumpContext(instance, "left")}},
+		},
+		{ID: "right_card", Component: "Card", Child: "right_column"},
+		{ID: "right_column", Component: "Column", Children: []string{"right_readout", "right_button"}},
+		{ID: "right_readout", Component: "Text", Text: FunctionCall{
+			Call: "formatString",
+			Args: CallArgs{Value: "Right: ${/right}"},
+		}},
+		{ID: "right_button_text", Component: "Text", Text: "Bump right"},
+		{
+			ID:        "right_button",
+			Component: "Button",
+			Child:     "right_button_text",
+			Action:    &Action{Event: Event{Name: ActionName, Context: bumpContext(instance, "right")}},
+		},
+	}
+}
+
+// MindlinkUpdate patches `/left` and `/right` in ONE payload, so both halves
+// change in the same update. A host applies the message list atomically as far
+// as the user can see: no intermediate state shows one half moved.
+func MindlinkUpdate(left, right int) []any {
+	return []any{
+		UpdateDataModelMessage{
+			Version: Version10,
+			UpdateDataModel: UpdateDataModel{
+				SurfaceID: MindlinkSurfaceID,
+				Path:      "/left",
+				Value:     left,
+			},
+		},
+		UpdateDataModelMessage{
+			Version: Version10,
+			UpdateDataModel: UpdateDataModel{
+				SurfaceID: MindlinkSurfaceID,
+				Path:      "/right",
+				Value:     right,
+			},
+		},
+	}
+}
+
+// OpsSurfaceID is the admin-only surface's id, kept apart from the cards so
 // a host never mixes their component trees.
 const OpsSurfaceID = "genui_ops"
 

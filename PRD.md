@@ -1,6 +1,6 @@
 # mcp-genui-explore — Product Requirements Document
 
-> Version: 0.5.2
+> Version: 0.6.0
 > Date: 2026-12-12
 > Status: **Draft** — exploration charter, not a shipping contract
 > Knowledge Base: `kb/`
@@ -82,3 +82,4 @@ encodes the tier, per the table above.
 | 0.5.0 | 2026-12-10 | Template conversion: the Python demo service is removed; the test tiers name the Go binary, the Vite UI and the Python e2e drivers; PRD 02 literals (port, test files) match the code. |
 | 0.5.1 | 2026-12-12 | Repository renamed to mcp-genui-explore (module path, image tag, docs). Live hostnames and the Fly app name keep the old name. |
 | 0.5.2 | 2026-12-12 | Fly app torn down; fly.toml now targets the mcp-genui-explore app (undeployed); docs mark the Fly host as historical. |
+| 0.6.0 | 2026-12-12 | Per-card instances replace the single shared counter: each shown card keeps its own state, a card can attach to an existing instance, a mind-link card moves both halves in one update, and the own web page follows its card over a live stream (PRD 02 AC-GEN-060..064, 160..166; docs/13). |

@@ -1,15 +1,11 @@
 // mcp-genui-explore — one binary: PocketBase for auth and data, an MCP server
-// at /mcp that ships an A2UI v1.0 surface as an MCP App, the same renderer
-// bundled at / for our own web UI, and the OAuth 2.1 authorization server that
-// gives each MCP host a per-user token (PRD 08).
+// at /mcp that ships A2UI v1.0 surfaces as MCP Apps, the same renderer bundled
+// at / for our own web UI, and the OAuth 2.1 authorization server that gives
+// each MCP host a per-user token (PRD 08).
 package main
 
 import (
-	"context"
-	"database/sql"
 	"embed"
-	"encoding/json"
-	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -19,7 +15,6 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
-	"github.com/pocketbase/dbx"
 	"github.com/pocketbase/pocketbase"
 	"github.com/pocketbase/pocketbase/core"
 
@@ -28,12 +23,6 @@ import (
 
 const (
 	version = "0.1.0"
-
-	// stateCollection holds the app data. PocketBase owns the storage (PRD 01
-	// P3): the counter lives in a collection, not in a Go variable.
-	stateCollection = "genui_state"
-	surfaceField    = "surface_id"
-	counterField    = "counter"
 
 	// usersCollection is PocketBase's built-in auth collection. Only a token
 	// for a record here is an app credential — never `_superusers`.
@@ -207,124 +196,12 @@ func serve(handler http.HandlerFunc) func(*core.RequestEvent) error {
 	}
 }
 
-// registerWebAPI serves the standalone renderer (S5). Identity is the browser
-// session cookie or a bearer token; every action passes authorize().
-func registerWebAPI(se *core.ServeEvent, auth *authenticator,
-	ids *identityStore, data *dataPlane) {
-
-	se.Router.GET("/api/genui/card", func(re *core.RequestEvent) error {
-		p := auth.resolve(re.Request)
-		if p == nil {
-			writeWebUnauthorized(re.Response)
-			return nil
-		}
-		app := re.Request.URL.Query().Get("app")
-		if app == "" {
-			app = appCounter
-		}
-		if allow, required := ids.authorize(p.account(), app, actionView); !allow {
-			writeForbidden(re.Response, app, actionView, required)
-			return nil
-		}
-		if app == appOps {
-			return re.JSON(http.StatusOK, map[string]any{"messages": genui.OpsCard()})
-		}
-		counter, ok := storeForWeb(re.Response, data, p)
-		if !ok {
-			return nil
-		}
-		count, err := counter.Count(re.Request.Context())
-		if err != nil {
-			return re.JSON(http.StatusInternalServerError,
-				map[string]any{"error": "state read failed"})
-		}
-		return re.JSON(http.StatusOK, map[string]any{"messages": genui.Card(count)})
-	})
-
-	se.Router.POST("/api/genui/action", func(re *core.RequestEvent) error {
-		p := auth.resolve(re.Request)
-		if p == nil {
-			writeWebUnauthorized(re.Response)
-			return nil
-		}
-		var body struct {
-			Name    string         `json:"name"`
-			App     string         `json:"app"`
-			Context map[string]any `json:"context"`
-		}
-		if err := json.NewDecoder(re.Request.Body).Decode(&body); err != nil {
-			return re.JSON(http.StatusBadRequest, map[string]any{"error": "invalid json body"})
-		}
-		if body.App == "" {
-			body.App = appCounter
-		}
-		if allow, required := ids.authorize(p.account(), body.App, actionAct); !allow {
-			writeForbidden(re.Response, body.App, actionAct, required)
-			return nil
-		}
-		if body.App != appCounter {
-			return re.JSON(http.StatusBadRequest,
-				map[string]any{"error": "app has no actions"})
-		}
-		if body.Name != "" && body.Name != genui.ActionName {
-			return re.JSON(http.StatusBadRequest, map[string]any{"error": "unknown action"})
-		}
-		counter, ok := storeForWeb(re.Response, data, p)
-		if !ok {
-			return nil
-		}
-		count, err := counter.Apply(re.Request.Context(), body.Context)
-		if err != nil {
-			return re.JSON(http.StatusInternalServerError,
-				map[string]any{"error": "state write failed"})
-		}
-		return re.JSON(http.StatusOK, map[string]any{"messages": genui.CountUpdate(count)})
-	})
-
-	se.Router.GET("/api/genui/apps", func(re *core.RequestEvent) error {
-		p := auth.resolve(re.Request)
-		if p == nil {
-			writeWebUnauthorized(re.Response)
-			return nil
-		}
-		apps, err := ids.visibleApps(p.account())
-		if err != nil {
-			return re.JSON(http.StatusInternalServerError,
-				map[string]any{"error": "app list failed"})
-		}
-		rows := make([]map[string]any, 0, len(apps))
-		for _, app := range apps {
-			actions := []string{actionView}
-			if allow, _ := ids.authorize(p.account(), app.Slug, actionAct); allow {
-				actions = append(actions, actionAct)
-			}
-			rows = append(rows, map[string]any{
-				"slug": app.Slug, "title": app.Title, "actions": actions,
-			})
-		}
-		return re.JSON(http.StatusOK, map[string]any{"apps": rows})
-	})
-}
-
-// storeForWeb resolves the request's data store and, in remote mode without
-// an assignment, answers 403 itself with the resolver's denial.
-func storeForWeb(w http.ResponseWriter, data *dataPlane,
-	p *principal) (dataStore, bool) {
-
-	counter, err := data.storeFor(p)
-	if err != nil {
-		writeJSONError(w, http.StatusForbidden, err.Error())
-		return nil, false
-	}
-	return counter, true
-}
-
 // a2uiResult carries one A2UI payload in every shape a host may forward: a
 // Markdown rendering (any host reads it — the AC-GEN-014 degrade path), the
 // embedded resource (Open WebUI forwards it intact) and structuredContent
 // (claude.ai flattens resources into a text item, so this is the only shape it
 // keeps machine-readable). `display` is what the text renders — the card at
-// the current count — while `messages` is the payload the app applies. No
+// its current values — while `messages` is the payload the app applies. No
 // OutputSchema: the untyped handler means the SDK neither derives nor
 // validates one.
 func a2uiResult(display, messages []any, uri string) (*mcp.CallToolResult, error) {
@@ -351,79 +228,4 @@ func a2uiResult(display, messages []any, uri string) (*mcp.CallToolResult, error
 		},
 		StructuredContent: map[string]any{"a2ui": messages},
 	}, nil
-}
-
-// store keeps the counter in this process's PocketBase: embedded data mode,
-// the default and the only mode before tenants existed.
-type store struct {
-	app core.App
-}
-
-func newStore(app core.App) (*store, error) {
-	if _, err := app.FindCollectionByNameOrId(stateCollection); err == nil {
-		return &store{app: app}, nil
-	}
-	collection := core.NewBaseCollection(stateCollection)
-	collection.Fields.Add(
-		&core.TextField{Name: surfaceField, Required: true},
-		&core.NumberField{Name: counterField, OnlyInt: true},
-	)
-	if err := app.Save(collection); err != nil {
-		return nil, fmt.Errorf("create %s collection: %w", stateCollection, err)
-	}
-	return &store{app: app}, nil
-}
-
-// record returns the single state record, creating it on first use.
-// A concurrent first request may create a second row; the reader takes the
-// first, so the slice tolerates it rather than paying for a lock.
-func (s *store) record() (*core.Record, error) {
-	record, err := s.app.FindFirstRecordByFilter(
-		stateCollection, surfaceField+" = {:surface}", dbx.Params{"surface": genui.SurfaceID},
-	)
-	if err == nil {
-		return record, nil
-	}
-	if !errors.Is(err, sql.ErrNoRows) {
-		return nil, err
-	}
-	collection, err := s.app.FindCollectionByNameOrId(stateCollection)
-	if err != nil {
-		return nil, err
-	}
-	record = core.NewRecord(collection)
-	record.Set(surfaceField, genui.SurfaceID)
-	record.Set(counterField, 0)
-	if err := s.app.Save(record); err != nil {
-		return nil, err
-	}
-	return record, nil
-}
-
-// Count reads the embedded count (the dataStore interface, embedded mode).
-func (s *store) Count(_ context.Context) (int, error) {
-	record, err := s.record()
-	if err != nil {
-		return 0, err
-	}
-	return record.GetInt(counterField), nil
-}
-
-// Apply runs one card action in the embedded store and returns the new count.
-func (s *store) Apply(_ context.Context, args map[string]any) (int, error) {
-	record, err := s.record()
-	if err != nil {
-		return 0, err
-	}
-	count := record.GetInt(counterField)
-	if op, _ := args["op"].(string); op == "reset" {
-		count = 0
-	} else {
-		count += genui.CountFromContext(args)
-	}
-	record.Set(counterField, count)
-	if err := s.app.Save(record); err != nil {
-		return 0, err
-	}
-	return count, nil
 }

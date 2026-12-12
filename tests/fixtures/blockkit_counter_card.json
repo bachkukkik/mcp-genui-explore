@@ -24,7 +24,7 @@
             "text": "Increase counter"
           },
           "action_id": "genui_action",
-          "value": "{\"op\":\"increment\",\"step\":1}",
+          "value": "{\"instance\":\"inst00000000001\",\"op\":\"increment\",\"step\":1}",
           "style": "primary"
         }
       ]

@@ -254,14 +254,22 @@ func applyUpdate(model map[string]any, update map[string]any) {
 	current[segments[len(segments)-1]] = update["value"]
 }
 
-// CountFromContext reads the counter step an A2UI action carried, clamped so a
-// hostile payload cannot drive the state absurdly far.
+// CountFromContext reads the counter step an A2UI action carried, clamped to
+// 1..100 so a hostile payload cannot drive the state absurdly far: a step
+// outside the range moves the count by the nearest bound, not by its own
+// value.
 func CountFromContext(context map[string]any) int {
 	step := 1
 	if raw, ok := context["step"]; ok {
-		if parsed, err := strconv.Atoi(fmt.Sprint(raw)); err == nil && parsed > 0 && parsed <= 100 {
+		if parsed, err := strconv.Atoi(fmt.Sprint(raw)); err == nil {
 			step = parsed
 		}
+	}
+	if step < 1 {
+		return 1
+	}
+	if step > 100 {
+		return 100
 	}
 	return step
 }

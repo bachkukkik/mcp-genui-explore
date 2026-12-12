@@ -174,11 +174,13 @@ func ensureCollection(app core.App, name string, fields []core.Field) error {
 	return nil
 }
 
-// seedApps writes the two catalogue rows the build spec names. Existing rows
+// seedApps writes the catalogue rows the build spec names. Existing rows
 // are left alone so an operator can tune a role without a restart undoing it.
 func (s *identityStore) seedApps() error {
 	seeds := []appInfo{
 		{Slug: appCounter, Title: "GenUI counter",
+			ViewRole: roleViewer, ActRole: roleOperator},
+		{Slug: appMindlink, Title: "GenUI mind-link",
 			ViewRole: roleViewer, ActRole: roleOperator},
 		{Slug: appOps, Title: "GenUI ops",
 			ViewRole: roleAdmin, ActRole: roleAdmin, AdminOnly: true},

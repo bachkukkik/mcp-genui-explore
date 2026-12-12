@@ -28,6 +28,7 @@ import urllib.parse
 import urllib.request
 
 import pb_auth
+from instance_helpers import instance_of
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 APP = os.path.join(ROOT, "app")
@@ -225,7 +226,9 @@ def ac_gen_151(admin_opener, admin_token, viewer_token):
     check("AC-GEN-151", status == 400, f"form without CSRF -> {status}")
 
     shown = call(viewer_token, "show_genui_card")
-    denied = call(viewer_token, "genui_action", {"op": "increment"})
+    instance = instance_of(shown)
+    denied = call(viewer_token, "genui_action",
+                  {"instance": instance, "op": "increment"})
     check("AC-GEN-151", shown.get("isError") is not True
           and denied.get("isError") is True,
           f"viewer views card, increment denied -> "
@@ -238,7 +241,8 @@ def ac_gen_151(admin_opener, admin_token, viewer_token):
     check("AC-GEN-151", status == 200 and promoted.get("roles") == ["operator"],
           f"admin PUT operator -> {status} {promoted.get('roles')}")
 
-    result = call(viewer_token, "genui_action", {"op": "increment"})
+    result = call(viewer_token, "genui_action",
+                  {"instance": instance, "op": "increment"})
     check("AC-GEN-151", result.get("isError") is not True,
           f"promoted viewer increment -> isError={result.get('isError')}")
 

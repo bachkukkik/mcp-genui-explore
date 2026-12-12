@@ -1,0 +1,53 @@
+{
+  "blocks": [
+    {
+      "type": "header",
+      "text": {
+        "type": "plain_text",
+        "text": "GenUI Mind-link"
+      }
+    },
+    {
+      "type": "section",
+      "text": {
+        "type": "mrkdwn",
+        "text": "Left: 0"
+      }
+    },
+    {
+      "type": "actions",
+      "elements": [
+        {
+          "type": "button",
+          "text": {
+            "type": "plain_text",
+            "text": "Bump left"
+          },
+          "action_id": "genui_action",
+          "value": "{\"instance\":\"inst00000000001\",\"op\":\"bump\",\"side\":\"left\"}"
+        }
+      ]
+    },
+    {
+      "type": "section",
+      "text": {
+        "type": "mrkdwn",
+        "text": "Right: 0"
+      }
+    },
+    {
+      "type": "actions",
+      "elements": [
+        {
+          "type": "button",
+          "text": {
+            "type": "plain_text",
+            "text": "Bump right"
+          },
+          "action_id": "genui_action",
+          "value": "{\"instance\":\"inst00000000001\",\"op\":\"bump\",\"side\":\"right\"}"
+        }
+      ]
+    }
+  ]
+}

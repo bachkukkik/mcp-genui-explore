@@ -3,6 +3,7 @@ package genui
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"flag"
 	"os"
 	"path/filepath"
@@ -13,6 +14,10 @@ import (
 var updateFixtures = flag.Bool("update", false, "rewrite tests/fixtures from the current code")
 
 const fixtureDir = "../../tests/fixtures"
+
+// FixtureInstance is the fixed instance id every fixture pins, so a diff shows
+// a payload change and not a fresh id.
+const FixtureInstance = "inst00000000001"
 
 func checkFixture(t *testing.T, name string, got []byte) {
 	t.Helper()
@@ -43,8 +48,7 @@ func checkFixture(t *testing.T, name string, got []byte) {
 	}
 }
 
-// AC-GEN-011 (payload half): the card builder reproduces the pinned A2UI v1.0
-// payload byte for byte, so the portable core is language-neutral.
+// checkTextFixture pins the payload half of AC-GEN-011 (payload half).
 func checkTextFixture(t *testing.T, name, got string) {
 	t.Helper()
 	path := filepath.Join(fixtureDir, name)
@@ -65,12 +69,23 @@ func checkTextFixture(t *testing.T, name, got string) {
 	}
 }
 
+// AC-GEN-011 (payload half): the card builder reproduces the pinned A2UI v1.0
+// payload byte for byte, so the portable core is language-neutral. The button
+// context carries the instance, which is what makes two cards independent.
 func TestCardMatchesFixture(t *testing.T) {
-	payload, err := Marshal(Card(0))
+	payload, err := Marshal(Card(FixtureInstance, 0))
 	if err != nil {
 		t.Fatalf("marshal card: %v", err)
 	}
 	checkFixture(t, "a2ui_counter_card.json", payload)
+}
+
+func TestMindlinkCardMatchesFixture(t *testing.T) {
+	payload, err := Marshal(MindlinkCard(FixtureInstance, 0, 0))
+	if err != nil {
+		t.Fatalf("marshal mindlink card: %v", err)
+	}
+	checkFixture(t, "a2ui_mindlink_card.json", payload)
 }
 
 // AC-GEN-011: A2UI fixture -> Block Kit fixture, byte for byte.
@@ -86,6 +101,23 @@ func TestBlockKitMatchesFixture(t *testing.T) {
 	checkFixture(t, "blockkit_counter_card.json", blocks)
 }
 
+// AC-GEN-062: the mind-link card translates to a header, two readouts and two
+// buttons whose value carries the instance and the side.
+func TestMindlinkBlockKitMatchesFixture(t *testing.T) {
+	card, err := os.ReadFile(filepath.Join(fixtureDir, "a2ui_mindlink_card.json"))
+	if err != nil {
+		t.Fatalf("read a2ui fixture: %v", err)
+	}
+	blocks, err := BlockKit(card)
+	if err != nil {
+		t.Fatalf("translate: %v", err)
+	}
+	checkFixture(t, "blockkit_mindlink_card.json", blocks)
+	if !bytes.Contains(blocks, []byte(FixtureInstance)) {
+		t.Fatalf("block kit lost the instance: %s", blocks)
+	}
+}
+
 // AC-GEN-014 (degrade path): the same card renders as Markdown, bindings
 // resolved, so a host that rejects the app still shows readable state.
 func TestMarkdownMatchesFixture(t *testing.T) {
@@ -98,6 +130,19 @@ func TestMarkdownMatchesFixture(t *testing.T) {
 		t.Fatalf("render markdown: %v", err)
 	}
 	checkTextFixture(t, "markdown_counter_card.md", markdown)
+}
+
+// AC-GEN-062: the mind-link Markdown shows both halves and both hints.
+func TestMindlinkMarkdownMatchesFixture(t *testing.T) {
+	card, err := os.ReadFile(filepath.Join(fixtureDir, "a2ui_mindlink_card.json"))
+	if err != nil {
+		t.Fatalf("read a2ui fixture: %v", err)
+	}
+	markdown, err := Markdown(card)
+	if err != nil {
+		t.Fatalf("render markdown: %v", err)
+	}
+	checkTextFixture(t, "markdown_mindlink_card.md", markdown)
 }
 
 // AC-GEN-014: a data-model patch alone moves the Markdown count too, which is
@@ -159,5 +204,95 @@ func TestBlockKitAppliesCountUpdate(t *testing.T) {
 	}
 	if bytes.Contains(blocks, []byte("Count: 0")) {
 		t.Fatalf("stale count survived the update: %s", blocks)
+	}
+}
+
+// AC-GEN-062: one mind-link update payload moves both halves. The two
+// messages are what a host applies in one go, so the halves cannot disagree.
+func TestMindlinkUpdatePatchesBothHalves(t *testing.T) {
+	payload, err := Marshal(MindlinkUpdate(3, 3))
+	if err != nil {
+		t.Fatalf("marshal update: %v", err)
+	}
+	var messages []struct {
+		UpdateDataModel *UpdateDataModel `json:"updateDataModel"`
+	}
+	if err := json.Unmarshal(payload, &messages); err != nil {
+		t.Fatalf("decode update: %v", err)
+	}
+	if len(messages) != 2 {
+		t.Fatalf("mind-link update has %d messages, want 2", len(messages))
+	}
+	got := map[string]any{}
+	for _, message := range messages {
+		if message.UpdateDataModel == nil {
+			t.Fatal("mind-link update carried a non-patch message")
+		}
+		if message.UpdateDataModel.SurfaceID != MindlinkSurfaceID {
+			t.Fatalf("patch targets surface %q", message.UpdateDataModel.SurfaceID)
+		}
+		got[message.UpdateDataModel.Path] = message.UpdateDataModel.Value
+	}
+	// JSON numbers decode as float64; compare their text so the assertion
+	// does not care about the decoder's numeric type.
+	for _, path := range []string{"/left", "/right"} {
+		if value, ok := got[path]; !ok || fmt.Sprint(value) != "3" {
+			t.Fatalf("mind-link update patches %v, want %s = 3", got, path)
+		}
+	}
+}
+
+// AC-GEN-060: each button context carries its own instance, the increment op
+// for a counter and the bump op plus side for a mind-link.
+func TestActionContextCarriesInstance(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		payload []any
+		op      string
+		sides   []string
+	}{
+		{"counter", Card(FixtureInstance, 2), OpIncrement, nil},
+		{"mindlink", MindlinkCard(FixtureInstance, 0, 0), OpBump,
+			[]string{"left", "right"}},
+	} {
+		raw, err := Marshal(tc.payload)
+		if err != nil {
+			t.Fatalf("%s: marshal: %v", tc.name, err)
+		}
+		var messages []struct {
+			UpdateComponents *UpdateComponents `json:"updateComponents"`
+		}
+		if err := json.Unmarshal(raw, &messages); err != nil {
+			t.Fatalf("%s: decode: %v", tc.name, err)
+		}
+		found := map[string]bool{}
+		for _, message := range messages {
+			if message.UpdateComponents == nil {
+				continue
+			}
+			for _, component := range message.UpdateComponents.Components {
+				if component.Action == nil {
+					continue
+				}
+				context := component.Action.Event.Context
+				if context["instance"] != FixtureInstance {
+					t.Fatalf("%s: button context %v has no instance", tc.name, context)
+				}
+				if context["op"] != tc.op {
+					t.Fatalf("%s: op = %v, want %q", tc.name, context["op"], tc.op)
+				}
+				side, _ := context["side"].(string)
+				found[side] = true
+			}
+		}
+		if len(found) == 0 {
+			t.Fatalf("%s: no button carries a context", tc.name)
+		}
+		for _, side := range tc.sides {
+			if !found[side] {
+				t.Fatalf("%s: no button carries side %q (found %v)",
+					tc.name, side, found)
+			}
+		}
 	}
 }

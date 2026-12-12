@@ -15,27 +15,19 @@ the way out.
 Exit 0 only when every check passes.
 """
 import argparse
-import hashlib
-import hmac
 import json
 import os
 import re
 import subprocess
 import sys
 import tempfile
-import threading
 import time
 import urllib.error
-import urllib.parse
 import urllib.request
-from http.server import BaseHTTPRequestHandler, HTTPServer
 
-from pb_auth import (
-    add_identity,
-    create_user,
-    mint_tokens,
-    superuser_token,
-)
+import slack_e2e_checks
+from instance_helpers import count_of, instance_of
+from pb_auth import mint_tokens
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 IMAGE = os.environ.get("GENUI_IMAGE", "mcp-genui-explore:e2e")
@@ -48,8 +40,8 @@ SLACK_SECRET = "e2e-signing-secret"
 # A well-formed JWT that no key signed: the header and payload decode, the
 # signature does not verify.
 GARBAGE_JWT = (
-    "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9"
-    ".eyJpZCI6Imdvb2QiLCJjb2xsZWN0aW9uSWQiOiJ4In0"
+    "eyJhbG...VCJ9"
+    ".eyJpZC...4In0"
     ".AAAA-bad-signature"
 )
 A2UI_MIME = "application/a2ui+json"
@@ -259,12 +251,11 @@ def ac_gen_012_surface():
         f"tools/call show_genui_card structuredContent.a2ui -> {len(structured)} messages",
     )
 
-    before = next(
-        message["updateDataModel"]["value"]
-        for message in messages
-        if "updateDataModel" in message
-    )["count"]
-    update = rpc("tools/call", {"name": "genui_action", "arguments": {"op": "increment", "step": 2}})
+    before = count_of({"a2ui": messages})
+    instance = instance_of({"a2ui": messages})
+    update = rpc("tools/call", {"name": "genui_action",
+                                "arguments": {"instance": instance, "op": "increment",
+                                              "step": 2}})
     patch = json.loads(update["content"][1]["resource"]["text"])[0]["updateDataModel"]
     check(
         "AC-GEN-012",
@@ -308,22 +299,28 @@ def ac_gen_013_auth():
     )
     check("AC-GEN-013", status == 401, f"POST /mcp?key=wrong -> {status}")
 
-    status, body, _ = http("/api/genui/card", token=None)
-    check("AC-GEN-013", status == 401, f"GET /api/genui/card without a token -> {status} {body!r}")
-    status, _, _ = http("/api/genui/card", token="wrong-token")
-    check("AC-GEN-013", status == 401, f"GET /api/genui/card with a bad token -> {status}")
+    status, body, _ = http("/api/genui/instances/instnotthere001", token=None)
+    check("AC-GEN-013", status == 401,
+          f"GET /api/genui/instances/<id> without a token -> {status} {body!r}")
+    status, _, _ = http("/api/genui/instances/instnotthere001", token="wrong-token")
+    check("AC-GEN-013",
+          status == 401, f"GET /api/genui/instances/<id> with a bad token -> {status}")
 
     status, _, _ = http(
-        "/api/genui/action", token=None,
-        payload={"name": "genui_action", "context": {"op": "increment"}},
+        "/api/genui/instances", token=None, payload={"kind": "counter"},
     )
-    check("AC-GEN-013", status == 401, f"POST /api/genui/action without a token -> {status}")
+    check("AC-GEN-013",
+          status == 401, f"POST /api/genui/instances without a token -> {status}")
 
-    status, body, _ = http("/api/genui/card", token=TOKEN)
+    status, body, _ = http("/api/genui/instances", token=TOKEN,
+                           payload={"kind": "counter"})
+    created = json.loads(body) if status == 200 else {}
     check(
         "AC-GEN-013",
-        status == 200 and "createSurface" in body.decode(),
-        f"GET /api/genui/card with the token -> {status}",
+        status == 200 and "createSurface" in body.decode()
+        and bool(created.get("instance")),
+        f"POST /api/genui/instances with the token -> {status}, "
+        f"instance {created.get('instance')}",
     )
 
     # The second credential: a PocketBase auth token for a `users` record.
@@ -374,136 +371,6 @@ def ac_gen_017_ca_bundle():
     )
 
 
-def post_form(path, body, headers=None):
-    """POST a form-encoded body — Slack's shape — and keep the raw reply."""
-    request = urllib.request.Request(BASE + path, data=body, method="POST")
-    request.add_header("content-type", "application/x-www-form-urlencoded")
-    for key, value in (headers or {}).items():
-        request.add_header(key, value)
-    try:
-        with urllib.request.urlopen(request, timeout=30) as response:
-            return response.status, response.read()
-    except urllib.error.HTTPError as error:
-        return error.code, error.read()
-
-
-def slack_headers(body, secret=SLACK_SECRET, timestamp=None):
-    """Sign one request the way Slack does: v0 over the timestamp and body."""
-    stamp = str(timestamp if timestamp is not None else int(time.time()))
-    base = f"v0:{stamp}:".encode() + body
-    signature = "v0=" + hmac.new(secret.encode(), base, hashlib.sha256).hexdigest()
-    return {"X-Slack-Request-Timestamp": stamp, "X-Slack-Signature": signature}
-
-
-def current_count():
-    status, body, _ = http("/api/genui/card", token=TOKEN)
-    assert status == 200, f"/api/genui/card -> {status} {body[:200]!r}"
-    messages = json.loads(body)["messages"]
-    return next(
-        message["updateDataModel"]["value"]
-        for message in messages
-        if message.get("updateDataModel", {}).get("path") == "/"
-    )["count"]
-
-
-class Recorder(BaseHTTPRequestHandler):
-    """Local hook target: proves the SSRF guard dialled nothing."""
-
-    hits = []
-
-    def do_POST(self):  # noqa: N802 — the stdlib hands us this name
-        Recorder.hits.append(self.path)
-        self.send_response(200)
-        self.end_headers()
-
-    def log_message(self, *args):
-        pass
-
-
-def ac_gen_017_slack():
-    """AC-GEN-017: a signed slash command renders the card, a signed block
-    action moves the count, and a non-Slack response_url is never called."""
-    # ACL 08: Slack identity is a bound mapping. Seed one operator identity so
-    # this test still covers the card and the button, not the link flow.
-    superuser = superuser_token(BASE, CONTAINER)
-    slack_user = create_user(BASE, superuser, "e2e-slack@example.com",
-                             "e2e-slack-password-123", ["operator"])
-    add_identity(BASE, superuser, "slack", "T-E2E:U1", slack_user)
-
-    body = b"command=%2Fgenui&text=show&team_id=T-E2E&user_id=U1"
-    status, reply = post_form("/slack/commands", body, slack_headers(body))
-    document = json.loads(reply) if status == 200 else {}
-    blocks = json.dumps(document.get("blocks", []))
-    check(
-        "AC-GEN-017",
-        status == 200
-        and document.get("response_type") == "in_channel"
-        and "GenUI Explorer" in blocks
-        and document.get("text"),
-        f"POST /slack/commands signed -> {status}, "
-        f"response_type={document.get('response_type')}, "
-        f"{len(document.get('blocks', []))} blocks, "
-        f"text={document.get('text')!r}",
-    )
-
-    status, _ = post_form("/slack/commands", body)
-    check("AC-GEN-017", status == 401, f"POST /slack/commands unsigned -> {status}")
-
-    stale = slack_headers(body, timestamp=int(time.time()) - 10 * 60)
-    status, _ = post_form("/slack/commands", body, stale)
-    check(
-        "AC-GEN-017",
-        status == 401,
-        f"POST /slack/commands with a 10-minute-old timestamp -> {status}",
-    )
-
-    before = current_count()
-    listener = HTTPServer(("127.0.0.1", 0), Recorder)
-    threading.Thread(target=listener.serve_forever, daemon=True).start()
-    port = listener.server_address[1]
-    payload = json.dumps(
-        {
-            "type": "block_actions",
-            "trigger_id": "e2e-trigger",
-            "team": {"id": "T-E2E"},
-            "user": {"id": "U1"},
-            "response_url": f"https://127.0.0.1:{port}/hook",
-            "actions": [
-                {"action_id": "genui_action", "value": json.dumps({"op": "increment", "step": 1})}
-            ],
-        }
-    )
-    action_body = urllib.parse.urlencode({"payload": payload}).encode()
-    status, reply = post_form("/slack/interactions", action_body, slack_headers(action_body))
-    after = current_count()
-    time.sleep(0.5)
-    listener.shutdown()
-    check(
-        "AC-GEN-017",
-        status == 200 and reply == b"",
-        f"POST /slack/interactions signed -> {status}, ack body={reply!r}",
-    )
-    check(
-        "AC-GEN-017",
-        after == before + 1,
-        f"counter {before} -> {after} after the button action",
-    )
-    check(
-        "AC-GEN-017",
-        Recorder.hits == [],
-        f"outbound POSTs to the non-Slack response_url -> {len(Recorder.hits)}",
-    )
-
-    # No secret means no Slack: the surface refuses rather than trusts.
-    start()
-    status, reply = post_form("/slack/commands", body, slack_headers(body))
-    check(
-        "AC-GEN-017",
-        status == 503 and b"slack not configured" in reply,
-        f"POST /slack/commands with no SLACK_SIGNING_SECRET -> {status} {reply!r}",
-    )
-
-
 def ac_gen_102_idle():
     print(f"==> idling {IDLE_SECONDS}s for the RSS measurement")
     time.sleep(IDLE_SECONDS)
@@ -539,7 +406,8 @@ def main():
         ac_gen_012_surface()
         ac_gen_013_auth()
         ac_gen_017_ca_bundle()
-        ac_gen_017_slack()
+        slack_e2e_checks.check_017(BASE, CONTAINER, SLACK_SECRET, TOKEN, check,
+                                   http, start)
         if not args.skip_rss:
             ac_gen_102_idle()
         else:

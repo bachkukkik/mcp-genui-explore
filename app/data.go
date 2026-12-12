@@ -15,36 +15,114 @@ import (
 	"strings"
 
 	"github.com/pocketbase/pocketbase/core"
+
+	"github.com/bachkukkik/mcp-genui-explore/genui"
 )
 
-// dataStore is the whole app-data surface. The counter is the only data the
-// app has, so the interface is two methods wide and both modes implement it.
-type dataStore interface {
-	Count(ctx context.Context) (int, error)
-	Apply(ctx context.Context, args map[string]any) (int, error)
+// cardState is one card instance. Its record id IS the instance id, so the id
+// is both the handle a placement attaches with and the key the store reads.
+type cardState struct {
+	ID    string
+	Kind  string
+	Count int
+	Left  int
+	Right int
 }
+
+// Card is the whole A2UI payload for this instance at its current values.
+func (c *cardState) Card() []any {
+	if c.Kind == genui.KindMindlink {
+		return genui.MindlinkCard(c.ID, c.Left, c.Right)
+	}
+	return genui.Card(c.ID, c.Count)
+}
+
+// Patch is the one-message-list update an action returns: a counter patches
+// `/count`, a mind-link patches `/left` and `/right` together.
+func (c *cardState) Patch() []any {
+	if c.Kind == genui.KindMindlink {
+		return genui.MindlinkUpdate(c.Left, c.Right)
+	}
+	return genui.CountUpdate(c.Count)
+}
+
+// dataStore is the whole app-data surface, one card instance at a time. The
+// interface is three methods wide and both modes implement it.
+type dataStore interface {
+	Create(ctx context.Context, kind, owner string) (*cardState, error)
+	Get(ctx context.Context, instance string) (*cardState, error)
+	Apply(ctx context.Context, instance string, args map[string]any) (*cardState, error)
+}
+
+// errUnknownInstance is the one answer for an id the store does not hold. It
+// names no record, so a caller cannot probe ids for existence.
+var errUnknownInstance = errors.New("unknown card instance")
 
 // errNoTenant is the denial a principal with no tenant assignment gets in
 // remote mode. It names no tenant, so it leaks nothing.
 var errNoTenant = errors.New("no tenant assigned")
 
+// knownKind reports whether a row's kind is one this app can build. A kind
+// doubles as its catalogue slug, so one vocabulary names the card, its row
+// and its role gate.
+func knownKind(kind string) bool {
+	return kind == genui.KindCounter || kind == genui.KindMindlink
+}
+
+// applyAction is the whole state machine, shared by both stores so the
+// embedded and remote modes cannot drift. The step is clamped 1..100 by
+// genui.CountFromContext; a bump moves one half and sets the other equal, so
+// the two halves of a mind-link can never disagree after a write.
+func applyAction(state *cardState, args map[string]any) (*cardState, error) {
+	op, _ := args["op"].(string)
+	next := *state
+	switch state.Kind {
+	case genui.KindCounter:
+		if op != genui.OpIncrement {
+			return nil, fmt.Errorf("counter does not support op %q", op)
+		}
+		next.Count = state.Count + genui.CountFromContext(args)
+		return &next, nil
+	case genui.KindMindlink:
+		if op != genui.OpBump {
+			return nil, fmt.Errorf("mindlink does not support op %q", op)
+		}
+		switch side, _ := args["side"].(string); side {
+		case "left":
+			next.Left = state.Left + 1
+			next.Right = next.Left
+		case "right":
+			next.Right = state.Right + 1
+			next.Left = next.Right
+		default:
+			return nil, fmt.Errorf("mindlink bump needs side left|right")
+		}
+		return &next, nil
+	default:
+		return nil, fmt.Errorf("unknown card kind %q", state.Kind)
+	}
+}
+
 // dataPlane holds both modes: the embedded store is always built, because
 // embedded mode is the default and the control plane (identity) is embedded
-// even when the app data is remote.
+// even when the app data is remote. It also owns the event hub the standalone
+// page subscribes to.
 type dataPlane struct {
 	embedded      dataStore
 	tenants       *tenantRegistry
 	serviceTenant string
+	events        *hub
 }
 
 // newDataPlane builds the plane. With no tenant configured the plane is
 // embedded-only and behaves exactly as before this file existed.
 func newDataPlane(app core.App, tenants *tenantRegistry) (*dataPlane, error) {
-	embedded, err := newStore(app)
+	events := newHub()
+	embedded, err := newStore(app, events)
 	if err != nil {
 		return nil, err
 	}
-	plane := &dataPlane{embedded: embedded, tenants: tenants}
+	plane := &dataPlane{embedded: embedded, tenants: tenants, events: events}
 	if tenants == nil || tenants.empty() {
 		return plane, nil
 	}

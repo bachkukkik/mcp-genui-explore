@@ -5,6 +5,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
@@ -123,10 +124,10 @@ type slackReply struct {
 	Blocks          []any  `json:"blocks,omitempty"`
 }
 
-// slackCardReply renders the card's Block Kit form at count. Text is the
+// slackCardReply renders one card instance's Block Kit form. Text is the
 // fallback Slack shows in notifications and where blocks cannot render.
-func slackCardReply(count int, replace bool) (slackReply, error) {
-	payload, err := genui.Marshal(genui.Card(count))
+func slackCardReply(state *cardState, replace bool) (slackReply, error) {
+	payload, err := genui.Marshal(state.Card())
 	if err != nil {
 		return slackReply{}, err
 	}
@@ -138,8 +139,13 @@ func slackCardReply(count int, replace bool) (slackReply, error) {
 	if err := json.Unmarshal(encoded, &message); err != nil {
 		return slackReply{}, err
 	}
+	text := fmt.Sprintf("GenUI Explorer — count %d", state.Count)
+	if state.Kind == genui.KindMindlink {
+		text = fmt.Sprintf("GenUI Mind-link — left %d, right %d",
+			state.Left, state.Right)
+	}
 	reply := slackReply{
-		Text:            fmt.Sprintf("GenUI Explorer — count %d", count),
+		Text:            text,
 		ReplaceOriginal: replace,
 		Blocks:          message.Blocks,
 	}
@@ -149,9 +155,13 @@ func slackCardReply(count int, replace bool) (slackReply, error) {
 	return reply, nil
 }
 
-// command answers the slash command with the card as it stands. Slack sends
-// form-encoded text, but the reply needs no argument: the command is "show me
-// the card", so only the state matters.
+// slackUsage is the one line a mistyped /genui gets.
+const slackUsage = "usage: /genui — new counter, /genui link — new mind-link, " +
+	"/genui show <instance> — that card"
+
+// command answers the slash command: a new counter card, a new mind-link
+// card, or the card an instance id names. Slack sends form-encoded text, and
+// the text is the whole argument.
 func (s *slack) command(re *core.RequestEvent) error {
 	body, status := s.readVerified(re)
 	if status != 0 {
@@ -165,30 +175,77 @@ func (s *slack) command(re *core.RequestEvent) error {
 	if !linked {
 		return s.answerLink(re, form.Get("team_id"), form.Get("user_id"))
 	}
-	if allow, required := s.ids.authorize(p.account(), appCounter, actionView); !allow {
-		return re.JSON(http.StatusOK, slackReply{
-			ResponseType: "ephemeral",
-			Text:         denyText(appCounter, actionView, required),
-		})
-	}
 	// Slack's identity is the linked user, so the tenant comes from that
 	// record like every other surface.
-	counter, err := s.data.storeFor(p)
+	store, err := s.data.storeFor(p)
 	if err != nil {
 		return re.JSON(http.StatusOK, slackReply{
 			ResponseType: "ephemeral", Text: err.Error()})
 	}
-	count, err := counter.Count(re.Request.Context())
-	if err != nil {
-		log.Printf("slack: read state: %v", err)
-		return re.String(http.StatusInternalServerError, "state read failed")
+	state, refusal := s.commandState(re.Request.Context(), store, p,
+		strings.Fields(form.Get("text")))
+	if refusal != nil {
+		return re.JSON(http.StatusOK, *refusal)
 	}
-	reply, err := slackCardReply(count, false)
+	reply, err := slackCardReply(state, false)
 	if err != nil {
 		log.Printf("slack: build reply: %v", err)
 		return re.String(http.StatusInternalServerError, "reply build failed")
 	}
 	return re.JSON(http.StatusOK, reply)
+}
+
+// commandState is the /genui grammar: no text (or a bare "show") makes a new
+// counter card, "link" a new mind-link card, "show <instance>" the card that
+// instance holds.
+func (s *slack) commandState(ctx context.Context, store dataStore,
+	p *principal, fields []string) (*cardState, *slackReply) {
+
+	verb := ""
+	if len(fields) > 0 {
+		verb = fields[0]
+	}
+	switch verb {
+	case "", "show":
+		if verb == "show" && len(fields) > 1 {
+			state, err := store.Get(ctx, fields[1])
+			if err != nil {
+				return nil, ephemeralReply(err.Error())
+			}
+			if allow, required := s.ids.authorize(p.account(), state.Kind,
+				actionView); !allow {
+				return nil, ephemeralReply(denyText(state.Kind, actionView, required))
+			}
+			return state, nil
+		}
+		return s.createState(ctx, store, p, appCounter)
+	case "link":
+		return s.createState(ctx, store, p, appMindlink)
+	default:
+		return nil, ephemeralReply(slackUsage)
+	}
+}
+
+// createState makes one new card instance after the view gate, so a viewer
+// can open a card to look at while a click still needs operator.
+func (s *slack) createState(ctx context.Context, store dataStore,
+	p *principal, kind string) (*cardState, *slackReply) {
+
+	if allow, required := s.ids.authorize(p.account(), kind, actionView); !allow {
+		return nil, ephemeralReply(denyText(kind, actionView, required))
+	}
+	state, err := store.Create(ctx, kind, p.ID)
+	if err != nil {
+		log.Printf("slack: create state: %v", err)
+		return nil, ephemeralReply("state write failed")
+	}
+	return state, nil
+}
+
+// ephemeralReply is the one way this surface refuses a command: nobody but
+// the caller sees the reason.
+func ephemeralReply(text string) *slackReply {
+	return &slackReply{ResponseType: "ephemeral", Text: text}
 }
 
 // principal resolves the signed team+user pair through `identities`. A pair
@@ -285,22 +342,34 @@ func (s *slack) interactions(re *core.RequestEvent) error {
 	if !linked {
 		return s.answerLink(re, payload.Team.ID, payload.User.ID)
 	}
-	if allow, required := s.ids.authorize(p.account(), appCounter, actionAct); !allow {
-		return re.JSON(http.StatusOK, slackReply{
-			ResponseType: "ephemeral",
-			Text:         denyText(appCounter, actionAct, required),
-		})
-	}
+	// The button value carries the instance: a click moves the card whose
+	// message it came from, and no other.
 	context := map[string]any{}
 	if err := json.Unmarshal([]byte(action.Value), &context); err != nil {
 		return re.String(http.StatusBadRequest, "invalid action value")
 	}
-	counter, err := s.data.storeFor(p)
+	instance, _ := context["instance"].(string)
+	if instance == "" {
+		// A message from before instances existed: ack it, change nothing.
+		re.Response.WriteHeader(http.StatusOK)
+		return nil
+	}
+	store, err := s.data.storeFor(p)
 	if err != nil {
 		return re.JSON(http.StatusOK, slackReply{
 			ResponseType: "ephemeral", Text: err.Error()})
 	}
-	count, err := counter.Apply(re.Request.Context(), context)
+	state, err := store.Get(re.Request.Context(), instance)
+	if err != nil {
+		log.Printf("slack: read action target: %v", err)
+		re.Response.WriteHeader(http.StatusOK)
+		return nil
+	}
+	if allow, required := s.ids.authorize(p.account(), state.Kind, actionAct); !allow {
+		return re.JSON(http.StatusOK,
+			ephemeralReply(denyText(state.Kind, actionAct, required)))
+	}
+	next, err := store.Apply(re.Request.Context(), instance, context)
 	if err != nil {
 		// Slack needs its ack whatever the store did; the log carries the
 		// failure and the message simply does not update.
@@ -309,7 +378,7 @@ func (s *slack) interactions(re *core.RequestEvent) error {
 		return nil
 	}
 	re.Response.WriteHeader(http.StatusOK)
-	go s.postUpdate(payload.ResponseURL, count)
+	go s.postUpdate(payload.ResponseURL, next)
 	return nil
 }
 
@@ -317,13 +386,13 @@ func (s *slack) interactions(re *core.RequestEvent) error {
 // handed us. That URL comes from the request body, so it is host-checked
 // first: a valid signature must still not be able to aim this app at an
 // internal address.
-func (s *slack) postUpdate(responseURL string, count int) {
+func (s *slack) postUpdate(responseURL string, state *cardState) {
 	target, ok := allowedResponseURL(responseURL)
 	if !ok {
 		log.Printf("slack: refusing response_url %q", responseURL)
 		return
 	}
-	reply, err := slackCardReply(count, true)
+	reply, err := slackCardReply(state, true)
 	if err != nil {
 		log.Printf("slack: build update: %v", err)
 		return

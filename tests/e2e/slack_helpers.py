@@ -34,21 +34,33 @@ def post(base, path, body, secret):
         return error.code, error.read().decode()
 
 
-def command(base, secret, team, user):
+def command(base, secret, team, user, text=""):
     body = urllib.parse.urlencode({
-        "command": "/genui", "text": "show",
+        "command": "/genui", "text": text,
         "team_id": team, "user_id": user,
     }).encode()
     return post(base, "/slack/commands", body, secret)
 
 
-def action(base, secret, team, user, op="increment"):
+def instance_of(document):
+    """The instance a Block Kit reply's button carries."""
+    for block in document.get("blocks", []):
+        for element in block.get("elements", []):
+            if element.get("action_id") == "genui_action":
+                return json.loads(element.get("value", "{}")).get("instance", "")
+    return ""
+
+
+def action(base, secret, team, user, instance, op="increment", side="left"):
+    context = {"instance": instance, "op": op, "step": 1}
+    if op == "bump":
+        context["side"] = side
     payload = json.dumps({
         "type": "block_actions",
         "team": {"id": team},
         "user": {"id": user},
         "actions": [{"action_id": "genui_action",
-                     "value": json.dumps({"op": op, "step": 1})}],
+                     "value": json.dumps(context)}],
     })
     body = urllib.parse.urlencode({"payload": payload}).encode()
     return post(base, "/slack/interactions", body, secret)

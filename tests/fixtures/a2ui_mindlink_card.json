@@ -1,0 +1,140 @@
+[
+  {
+    "version": "1.0",
+    "createSurface": {
+      "surfaceId": "genui_mindlink",
+      "catalogId": "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"
+    }
+  },
+  {
+    "version": "1.0",
+    "updateComponents": {
+      "surfaceId": "genui_mindlink",
+      "components": [
+        {
+          "id": "root",
+          "component": "Card",
+          "child": "mindlink_column"
+        },
+        {
+          "id": "mindlink_column",
+          "component": "Column",
+          "children": [
+            "mindlink_title",
+            "halves_row"
+          ]
+        },
+        {
+          "id": "mindlink_title",
+          "component": "Text",
+          "text": "### GenUI Mind-link"
+        },
+        {
+          "id": "halves_row",
+          "component": "Row",
+          "children": [
+            "left_card",
+            "right_card"
+          ]
+        },
+        {
+          "id": "left_card",
+          "component": "Card",
+          "child": "left_column"
+        },
+        {
+          "id": "left_column",
+          "component": "Column",
+          "children": [
+            "left_readout",
+            "left_button"
+          ]
+        },
+        {
+          "id": "left_readout",
+          "component": "Text",
+          "text": {
+            "@call": "formatString",
+            "args": {
+              "value": "Left: ${/left}"
+            }
+          }
+        },
+        {
+          "id": "left_button_text",
+          "component": "Text",
+          "text": "Bump left"
+        },
+        {
+          "id": "left_button",
+          "component": "Button",
+          "child": "left_button_text",
+          "action": {
+            "event": {
+              "name": "genui_action",
+              "context": {
+                "instance": "inst00000000001",
+                "op": "bump",
+                "side": "left"
+              }
+            }
+          }
+        },
+        {
+          "id": "right_card",
+          "component": "Card",
+          "child": "right_column"
+        },
+        {
+          "id": "right_column",
+          "component": "Column",
+          "children": [
+            "right_readout",
+            "right_button"
+          ]
+        },
+        {
+          "id": "right_readout",
+          "component": "Text",
+          "text": {
+            "@call": "formatString",
+            "args": {
+              "value": "Right: ${/right}"
+            }
+          }
+        },
+        {
+          "id": "right_button_text",
+          "component": "Text",
+          "text": "Bump right"
+        },
+        {
+          "id": "right_button",
+          "component": "Button",
+          "child": "right_button_text",
+          "action": {
+            "event": {
+              "name": "genui_action",
+              "context": {
+                "instance": "inst00000000001",
+                "op": "bump",
+                "side": "right"
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  {
+    "version": "1.0",
+    "updateDataModel": {
+      "surfaceId": "genui_mindlink",
+      "path": "/",
+      "value": {
+        "left": 0,
+        "right": 0
+      }
+    }
+  }
+]

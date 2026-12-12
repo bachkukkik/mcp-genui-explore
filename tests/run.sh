@@ -56,6 +56,8 @@ elif ! command -v docker >/dev/null 2>&1; then
   # but it does need Go. The container drivers above it need Docker.
   echo "SKIPPED container drivers (docker not available)"
   python3 tests/e2e/admin_e2e.py || fail=1
+  # Instances, the mind-link, the web API and SSE; also no container needed.
+  python3 tests/e2e/instances_e2e.py || fail=1
 else
   # Builds the image, runs one container on :18090 with a token, drives real
   # JSON-RPC, measures image size and idle RSS, then removes the container.
@@ -64,6 +66,8 @@ else
   python3 tests/e2e/identity_e2e.py --skip-build || fail=1
   # Role administration (PRD 11); starts its own server, no container needed.
   python3 tests/e2e/admin_e2e.py || fail=1
+  # Card instances, the mind-link, the web API and SSE (PRD 02).
+  python3 tests/e2e/instances_e2e.py || fail=1
 fi
 
 echo

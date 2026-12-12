@@ -35,11 +35,11 @@ supported, so the app binary never runs there.
 
 | ID | Surface | Host | Transport | Format |
 |---|---|---|---|---|
-| S1 | MCP server | claude.ai, Open WebUI, any MCP client | streamable HTTP at `/mcp` (`modelcontextprotocol/go-sdk` `StreamableHTTPHandler`) | a tool returning A2UI plus a `ui://` app resource |
+| S1 | MCP server | claude.ai, Open WebUI, any MCP client | streamable HTTP at `/mcp` (`modelcontextprotocol/go-sdk` `StreamableHTTPHandler`) | per-instance tools returning A2UI plus one `ui://` app resource |
 | S2 | claude.ai custom connector | claude.ai web + desktop | the S1 server | MCP App, inline and side panel (`fullscreen`) |
 | S3 | Open WebUI MCP App | Open WebUI >= 0.13 | the S1 server | MCP App, inline only |
 | S4 | Slack app | a Slack workspace | slash command + interactivity endpoint, signed requests only | Block Kit, translated from A2UI |
-| S5 | Own web UI | our container | `GET /` + PocketBase auth | the same A2UI renderer bundle as S1 |
+| S5 | Own web UI | our container | `GET /` + PocketBase auth, instance-scoped JSON API and SSE | the same A2UI renderer bundle as S1 |
 
 S1 is the only server. S2 and S3 consume it unchanged; S5 mounts the same
 renderer bundle at `/`; S4 is the one adapter that rewrites the payload into a
@@ -89,8 +89,27 @@ inline credential), a slug that is not `[a-z0-9][a-z0-9_-]{0,31}`, a URL that
 is not http(s), a missing env name, or an env var that is unset — refuses the
 boot rather than starting a tenant the app cannot reach. In remote mode the
 client authenticates to the tenant as a superuser, caches the token,
-re-authenticates on 401/403, and creates the `genui_state` base collection on
-first use, so a stock tenant needs no provisioning step.
+re-authenticates on 401/403, and creates `genui_state` on first use — adding
+any instance field an older collection lacks — so a tenant needs no
+provisioning step.
+
+### Card instances
+
+Every shown card is one instance: one `genui_state` record whose id is the
+instance id. It carries `kind` (`counter` or `mindlink`), `count`, `left`,
+`right` and `owner`, beside the legacy `surface_id` and `counter` fields,
+which stay for shape and are never read as state. Two placements hold two ids
+and two counts; sharing a state means attaching to the id you were given.
+
+A kind is also its catalogue slug, so `counter` and `mindlink` each hold an
+`apps` row (view = viewer, act = operator). Knowing an unguessable id is what
+lets a principal reach a card; the role gate still applies per kind, and the
+tools say so: no `instance` makes a new card, one attaches.
+
+The store is instance-scoped — `Create(kind, owner)`, `Get(instance)`,
+`Apply(instance, args)` — with one state machine above both modes. The
+embedded store feeds the hub behind `GET .../{id}/events`; a remote tenant
+pushes nothing.
 
 Tenant membership is identity data in the control plane, not tenant data: a
 `tenant` text field on `users`, writable only by a superuser or this server,
@@ -131,11 +150,11 @@ read 2026-12-10).
 
 ## Success criteria
 
-AC-GEN-010..014, AC-GEN-017, AC-GEN-101, AC-GEN-102, AC-GEN-201 and
-AC-GEN-202 are written and green. AC-GEN-015 and AC-GEN-016 are manual host
-runs recorded in `docs/11-genui-host-delivery.md`; AC-GEN-017's render half is
-the manual Slack run in the same doc. Each AC names the test file that carries
-it.
+AC-GEN-010..014, AC-GEN-017, AC-GEN-060..064, AC-GEN-101, AC-GEN-102,
+AC-GEN-160..166, AC-GEN-201 and AC-GEN-202 are written and green. AC-GEN-015
+and AC-GEN-016 are manual host runs recorded in
+`docs/11-genui-host-delivery.md`; AC-GEN-017's render half is the manual Slack
+run in the same doc. Each AC names the test file that carries it.
 
 - **AC-GEN-010** — `fly.toml` pins `shared-cpu-1x` with 256 MB of memory and
   sets auto-stop with no always-on machine.
@@ -174,12 +193,65 @@ it.
   `tests/fixtures/markdown_counter_card.md`; `tests/e2e/genui_e2e.py`
   (AC-GEN-014) asserts the same text on the wire.
 
+- **AC-GEN-060** — Every shown card is its own instance: two `show_genui_card`
+  calls make two records at 0, and a click on one leaves the other unchanged.
+  _Verify:_ `app/store_test.go` (AC-GEN-060);
+  `tests/e2e/instances_e2e.py` (AC-GEN-160).
+
+- **AC-GEN-061** — A counter increment adds the step clamped to 1..100
+  (default 1) to that instance only, and refuses the mind-link operation.
+  _Verify:_ `app/store_test.go` (AC-GEN-061).
+
+- **AC-GEN-062** — A bump moves one half and sets the other equal, in one
+  payload patching `/left` and `/right`.
+  _Verify:_ `app/genui/genui_test.go` and `app/store_test.go` (AC-GEN-062);
+  `tests/e2e/instances_e2e.py` (AC-GEN-162) asserts 1/1 then 2/2.
+
+- **AC-GEN-063** — A tool called with `instance` attaches to that card, refuses
+  the other kind by naming the tool that fits, and answers
+  `unknown card instance` for an id no store holds.
+  _Verify:_ `app/store_test.go` (AC-GEN-063);
+  `tests/e2e/instances_e2e.py` (AC-GEN-161, AC-GEN-163).
+
+- **AC-GEN-064** — The web API is instance-scoped (`POST /api/genui/instances`,
+  `GET .../{id}`, `POST .../action`, `GET .../events`) and the Slack forms each
+  address one instance.
+  _Verify:_ `app/store_test.go` (AC-GEN-064) drives the handlers with
+  `httptest` and the stream; `tests/e2e/instances_e2e.py` (AC-GEN-164..166)
+  repeats it on the wire.
+
 - **AC-GEN-101** — The container builds and serves `/health` and `/`, and the
   image is <= 50 MB.
   _Verify:_ `tests/e2e/genui_e2e.py` (AC-GEN-101).
 
 - **AC-GEN-102** — Idle RSS stays <= 64 MB after 60 s with no requests.
   _Verify:_ `tests/e2e/genui_e2e.py` (AC-GEN-102).
+
+- **AC-GEN-160** — Two show calls answer different ids at 0; two increments on
+  A leave A at 2 and B at 0, and `instance: A` reads 2.
+  _Verify:_ `tests/e2e/instances_e2e.py` (AC-GEN-160).
+
+- **AC-GEN-161** — The wrong attach tool errors and names the right one.
+  _Verify:_ `tests/e2e/instances_e2e.py` (AC-GEN-161).
+
+- **AC-GEN-162** — Bump left -> 1/1, bump right -> 2/2, one payload.
+  _Verify:_ `tests/e2e/instances_e2e.py` (AC-GEN-162).
+
+- **AC-GEN-163** — An unknown id answers `unknown card instance`; a viewer
+  renders both kinds while `genui_action` is denied per kind.
+  _Verify:_ `tests/e2e/instances_e2e.py` (AC-GEN-163).
+
+- **AC-GEN-164** — The web API creates, reads and moves one instance by id and
+  answers 404 for an id no store holds.
+  _Verify:_ `tests/e2e/instances_e2e.py` (AC-GEN-164).
+
+- **AC-GEN-165** — A stream on one instance receives a second client's change
+  within 5 s, as an `event: a2ui` frame carrying the count.
+  _Verify:_ `tests/e2e/instances_e2e.py` (AC-GEN-165).
+
+- **AC-GEN-166** — `/genui`, `/genui link` and `/genui show <id>` each address
+  one instance, and a signed click moves the instance its message carries.
+  _Verify:_ `tests/e2e/instances_e2e.py` (AC-GEN-166).
 
 - **AC-GEN-201** — With `GENUI_TENANTS` set, app data is read from and written
   to a stock PocketBase tenant over its REST API: the app authenticates as the
@@ -232,6 +304,8 @@ it.
 | Markdown degrade text on the wire | `tests/e2e/genui_e2e.py` | AC-GEN-014 |
 | Container builds, `/health` and `/` answer, image <= 50 MB | `tests/e2e/genui_e2e.py` | AC-GEN-101 |
 | Idle RSS <= 64 MB | `tests/e2e/genui_e2e.py` | AC-GEN-102 |
+| Instances: isolation, clamp, mind-link, attach, unknown id | `app/store_test.go`, `tests/e2e/instances_e2e.py` | AC-GEN-060..063, 160..163 |
+| Instance-scoped web API, SSE stream, Slack forms | `app/store_test.go`, `tests/e2e/instances_e2e.py` | AC-GEN-064, 164..166 |
 | Remote data mode against a stock PocketBase tenant | `tests/integration/test_pockethost_data_mode.py` | AC-GEN-201 |
 | Tenant resolved from identity; cross-tenant read and write denied | `tests/integration/test_tenant_isolation.py` | AC-GEN-202 |
 | claude.ai inline + side panel render | manual, `docs/NN-*.md` | AC-GEN-015 |
@@ -285,12 +359,13 @@ targets, and Slack is unverified.
 
 ## CI/CD Gate
 
-AC-GEN-010 and the Go half of AC-GEN-011, AC-GEN-014 and AC-GEN-017 join the
-**unit** job (`tests/run.sh` runs `go test ./...` beside pytest); AC-GEN-012,
-AC-GEN-013, the wire halves of AC-GEN-014 and AC-GEN-017, AC-GEN-101 and
-AC-GEN-102 join the **e2e** job; AC-GEN-201 and AC-GEN-202 the **integration**
-job (`.github/workflows/ci.yml`), which skips both cleanly when the Go
-toolchain or the stock PocketBase binary is missing. The three manual ACs are
+AC-GEN-010, AC-GEN-060..064 and the Go half of AC-GEN-011, AC-GEN-014 and
+AC-GEN-017 join the **unit** job (`tests/run.sh` runs `go test ./...` beside
+pytest); AC-GEN-012, AC-GEN-013, AC-GEN-160..166, the wire halves of
+AC-GEN-014 and AC-GEN-017, AC-GEN-101 and AC-GEN-102 join the **e2e** job;
+AC-GEN-201 and AC-GEN-202 the **integration** job
+(`.github/workflows/ci.yml`), which skips both cleanly when the Go toolchain or
+the stock PocketBase binary is missing. The three manual ACs are
 evidence, not gates: they land as a `docs/NN-*.md` verdict and the row in
 `docs/README.md` before
 the surface is called working. No PR merges with a red check.

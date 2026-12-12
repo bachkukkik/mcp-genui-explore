@@ -15,16 +15,31 @@ import (
 	"testing"
 )
 
+// fakeRecord is one genui_state row: an instance with a kind and its values.
+type fakeRecord struct {
+	Kind              string `json:"kind"`
+	Count             int    `json:"count"`
+	Left              int    `json:"left"`
+	Right             int    `json:"right"`
+}
+
 // fakeTenant is a stock tenant in miniature: superuser auth, a collection
-// that starts missing, and the one state row.
+// that starts missing (and can start as a legacy one), and records by id.
 type fakeTenant struct {
 	mu         sync.Mutex
 	token      string
 	collection bool
-	created    bool
-	counter    int
+	fields     map[string]bool
+	legacyOnly bool
+	records    map[string]*fakeRecord
+	nextID     int
 	authCalls  int
 	requests   []string
+}
+
+func newFakeTenant(token string) *fakeTenant {
+	return &fakeTenant{token: token, records: map[string]*fakeRecord{},
+		fields: map[string]bool{}}
 }
 
 func (f *fakeTenant) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -46,42 +61,114 @@ func (f *fakeTenant) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			writeFakeJSON(w, http.StatusNotFound, nil)
 			return
 		}
-		writeFakeJSON(w, http.StatusOK, map[string]any{"name": stateCollection})
+		writeFakeJSON(w, http.StatusOK, map[string]any{
+			"name": stateCollection, "fields": f.fieldList()})
 	case r.Method == http.MethodPost && r.URL.Path == collectionsPath:
-		f.collection = true
-		writeFakeJSON(w, http.StatusOK, map[string]any{"name": stateCollection})
-	case r.Method == http.MethodGet && r.URL.Path == recordsPath+"/"+stateRecordID:
-		if !f.created {
-			writeFakeJSON(w, http.StatusNotFound, nil)
+		if f.collection {
+			writeFakeJSON(w, http.StatusBadRequest, map[string]any{"message": "exists"})
 			return
 		}
-		writeFakeJSON(w, http.StatusOK, f.state())
+		f.collection = true
+		f.addFieldsToCollection(r)
+		writeFakeJSON(w, http.StatusOK, map[string]any{"name": stateCollection})
+	case r.Method == http.MethodPatch && r.URL.Path == collectionsPath+"/"+stateCollection:
+		f.addFieldsToCollection(r)
+		writeFakeJSON(w, http.StatusOK, map[string]any{"name": stateCollection})
 	case r.Method == http.MethodPost && r.URL.Path == recordsPath:
-		f.created = true
-		writeFakeJSON(w, http.StatusOK, f.state())
-	case r.Method == http.MethodPatch && r.URL.Path == recordsPath+"/"+stateRecordID:
-		var body struct {
-			Counter int `json:"counter"`
-		}
+		var body fakeRecord
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 			writeFakeJSON(w, http.StatusBadRequest, nil)
 			return
 		}
-		f.counter = body.Counter
-		writeFakeJSON(w, http.StatusOK, f.state())
+		f.nextID++
+		id := "inst" + strings.Repeat("0", 10) + string(rune('a'+f.nextID))
+		f.records[id] = &body
+		writeFakeJSON(w, http.StatusOK, map[string]any{"id": id,
+			"kind": body.Kind, "count": body.Count,
+			"left": body.Left, "right": body.Right})
+	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, recordsPath+"/"):
+		record, ok := f.records[strings.TrimPrefix(r.URL.Path, recordsPath+"/")]
+		if !ok {
+			writeFakeJSON(w, http.StatusNotFound, nil)
+			return
+		}
+		writeFakeJSON(w, http.StatusOK, map[string]any{"id": f.idOf(record),
+			"kind": record.Kind, "count": record.Count,
+			"left": record.Left, "right": record.Right})
+	case r.Method == http.MethodPatch && strings.HasPrefix(r.URL.Path, recordsPath+"/"):
+		id := strings.TrimPrefix(r.URL.Path, recordsPath+"/")
+		record, ok := f.records[id]
+		if !ok {
+			writeFakeJSON(w, http.StatusNotFound, nil)
+			return
+		}
+		if err := json.NewDecoder(r.Body).Decode(record); err != nil {
+			writeFakeJSON(w, http.StatusBadRequest, nil)
+			return
+		}
+		writeFakeJSON(w, http.StatusOK, map[string]any{"id": id,
+			"kind": record.Kind, "count": record.Count,
+			"left": record.Left, "right": record.Right})
 	default:
 		writeFakeJSON(w, http.StatusNotFound, nil)
 	}
 }
 
-func (f *fakeTenant) state() map[string]any {
-	return map[string]any{"id": stateRecordID, "counter": f.counter}
+// idOf finds a record's id, so a GET can echo the row it just read.
+func (f *fakeTenant) idOf(target *fakeRecord) string {
+	for id, record := range f.records {
+		if record == target {
+			return id
+		}
+	}
+	return ""
+}
+
+func (f *fakeTenant) fieldList() []map[string]any {
+	names := make([]string, 0, len(f.fields))
+	for name := range f.fields {
+		names = append(names, name)
+	}
+	out := make([]map[string]any, 0, len(names))
+	for _, name := range names {
+		out = append(out, map[string]any{"name": name})
+	}
+	return out
+}
+
+// addFieldsToCollection records the field names a create or patch carried.
+func (f *fakeTenant) addFieldsToCollection(r *http.Request) {
+	var body struct {
+		Fields []map[string]any `json:"fields"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		return
+	}
+	for _, field := range body.Fields {
+		if name, ok := field["name"].(string); ok {
+			f.fields[name] = true
+		}
+	}
+}
+
+// seedLegacy puts a pre-instance collection and row in place: the shape a
+// deployment that ran the single counter still has.
+func (f *fakeTenant) seedLegacy() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.collection = true
+	f.fields = map[string]bool{surfaceField: true, counterField: true}
+	f.records["legacyrow000001"] = &fakeRecord{}
 }
 
 func (f *fakeTenant) snapshot() (int, int, int) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return f.counter, f.authCalls, len(f.requests)
+	count := 0
+	for _, record := range f.records {
+		count = record.Count
+	}
+	return count, f.authCalls, len(f.requests)
 }
 
 func writeFakeJSON(w http.ResponseWriter, status int, value any) {
@@ -98,7 +185,7 @@ func testTenants(t *testing.T) (*tenantRegistry, *httptest.Server,
 	*httptest.Server, *fakeTenant, *fakeTenant) {
 
 	t.Helper()
-	stateA, stateB := &fakeTenant{token: "token-a"}, &fakeTenant{token: "token-b"}
+	stateA, stateB := newFakeTenant("token-a"), newFakeTenant("token-b")
 	serverA := httptest.NewServer(stateA)
 	t.Cleanup(serverA.Close)
 	serverB := httptest.NewServer(stateB)
@@ -147,9 +234,14 @@ func TestLoadTenantsEmbeddedDefault(t *testing.T) {
 // stubStore is the embedded store in tests that only care about resolution.
 type stubStore struct{}
 
-func (stubStore) Count(context.Context) (int, error) { return 0, nil }
-func (stubStore) Apply(context.Context, map[string]any) (int, error) {
-	return 0, nil
+func (stubStore) Create(context.Context, string, string) (*cardState, error) {
+	return &cardState{ID: "stub", Kind: "counter"}, nil
+}
+func (stubStore) Get(context.Context, string) (*cardState, error) {
+	return &cardState{ID: "stub", Kind: "counter"}, nil
+}
+func (stubStore) Apply(context.Context, string, map[string]any) (*cardState, error) {
+	return &cardState{ID: "stub", Kind: "counter"}, nil
 }
 
 // AC-GEN-202: a tenant map that cannot be trusted refuses the boot.
@@ -196,7 +288,7 @@ func TestLoadTenantsRefusesBadConfig(t *testing.T) {
 // credentials come from the named env vars — never from the map.
 func TestLoadTenantsValid(t *testing.T) {
 	t.Log("AC-GEN-202: two tenants parse, slugs sorted, trailing slash trimmed")
-	stateA, stateB := &fakeTenant{token: "token-a"}, &fakeTenant{token: "token-b"}
+	stateA, stateB := newFakeTenant("token-a"), newFakeTenant("token-b")
 	serverA := httptest.NewServer(stateA)
 	t.Cleanup(serverA.Close)
 	serverB := httptest.NewServer(stateB)
@@ -205,7 +297,7 @@ func TestLoadTenantsValid(t *testing.T) {
 	t.Setenv("TEST_TENANT_A_PASSWORD", "tenant-a-password")
 	t.Setenv("TEST_TENANT_B_EMAIL", "b@example.test")
 	t.Setenv("TEST_TENANT_B_PASSWORD", "tenant-b-password")
-	raw := `{"beta":{"url":"` + serverB.URL + `/","email_env":` +
+	raw := `{"beta":{"url":"` + serverB.URL + `","email_env":` +
 		`"TEST_TENANT_B_EMAIL","password_env":"TEST_TENANT_B_PASSWORD"},` +
 		`"alpha":{"url":"` + serverA.URL + `","email_env":` +
 		`"TEST_TENANT_A_EMAIL","password_env":"TEST_TENANT_A_PASSWORD"}}`
@@ -282,39 +374,99 @@ func TestStoreForResolvesPrincipalTenant(t *testing.T) {
 }
 
 // AC-GEN-201: the client authenticates, creates the collection on first use,
-// then reads and writes the one row.
+// then creates, reads and moves one instance.
 func TestRemoteStoreReadsAndWrites(t *testing.T) {
-	t.Log("AC-GEN-201: auth, collection bootstrap, create, increment")
+	t.Log("AC-GEN-201: auth, collection bootstrap, create, get, increment")
 	registry, _, _, stateA, _ := testTenants(t)
-	store, err := registry.store("a")
+	remote, err := registry.store("a")
 	if err != nil {
 		t.Fatalf("store: %v", err)
 	}
 	ctx := context.Background()
-	if count, err := store.Count(ctx); err != nil || count != 0 {
-		t.Fatalf("first count = %d, %v; want 0", count, err)
+	created, err := remote.Create(ctx, "counter", "alice")
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	if created.Kind != "counter" || created.Count != 0 {
+		t.Fatalf("created = %+v, want a counter at 0", created)
+	}
+	read, err := remote.Get(ctx, created.ID)
+	if err != nil || read.ID != created.ID {
+		t.Fatalf("get = %+v, %v", read, err)
 	}
 	for want := 1; want <= 2; want++ {
-		count, err := store.Apply(ctx, map[string]any{"op": "increment"})
+		next, err := remote.Apply(ctx, created.ID, map[string]any{"op": "increment"})
 		if err != nil {
 			t.Fatalf("apply: %v", err)
 		}
-		if count != want {
-			t.Fatalf("apply count = %d, want %d", count, want)
+		if next.Count != want {
+			t.Fatalf("apply count = %d, want %d", next.Count, want)
 		}
 	}
-	if count, err := store.Count(ctx); err != nil || count != 2 {
-		t.Fatalf("count after two increments = %d, %v; want 2", count, err)
-	}
-	if count, err := store.Apply(ctx, map[string]any{"op": "reset"}); err != nil || count != 0 {
-		t.Fatalf("reset = %d, %v; want 0", count, err)
-	}
-	if count, _, _ := stateA.snapshot(); count != 0 {
-		t.Fatalf("tenant counter = %d, want the tenant's own 0", count)
+	if count, _, _ := stateA.snapshot(); count != 2 {
+		t.Fatalf("tenant counter = %d, want the tenant's own 2", count)
 	}
 	// One auth for the whole run: the token is cached, not re-minted.
 	if _, auths, _ := stateA.snapshot(); auths != 1 {
 		t.Fatalf("auth calls = %d, want 1 cached token", auths)
+	}
+	// An id the tenant does not hold is the one unknown-instance answer.
+	if _, err := remote.Get(ctx, "instnotthere001"); err != errUnknownInstance {
+		t.Fatalf("unknown get err = %v, want errUnknownInstance", err)
+	}
+}
+
+// AC-GEN-062: a bump on the tenant writes both halves in one PATCH, so the
+// remote mode has the same mind-link as the embedded one.
+func TestRemoteStoreMindlinkBump(t *testing.T) {
+	t.Log("AC-GEN-062: tenant mind-link bump sets the other half")
+	registry, _, _, _, _ := testTenants(t)
+	remote, err := registry.store("a")
+	if err != nil {
+		t.Fatalf("store: %v", err)
+	}
+	ctx := context.Background()
+	created, err := remote.Create(ctx, "mindlink", "alice")
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	next, err := remote.Apply(ctx, created.ID, map[string]any{
+		"op": "bump", "side": "left"})
+	if err != nil || next.Left != 1 || next.Right != 1 {
+		t.Fatalf("bump left = %+v, %v; want 1/1", next, err)
+	}
+	next, err = remote.Apply(ctx, created.ID, map[string]any{
+		"op": "bump", "side": "right"})
+	if err != nil || next.Left != 2 || next.Right != 2 {
+		t.Fatalf("bump right = %+v, %v; want 2/2", next, err)
+	}
+}
+
+// AC-GEN-060: a tenant that still holds the single-counter collection gets
+// the instance fields added, and its old row is not an instance.
+func TestRemoteStoreUpgradesLegacyCollection(t *testing.T) {
+	t.Log("AC-GEN-060: an existing genui_state gains the instance fields")
+	registry, _, _, stateA, _ := testTenants(t)
+	stateA.seedLegacy()
+	remote, err := registry.store("a")
+	if err != nil {
+		t.Fatalf("store: %v", err)
+	}
+	ctx := context.Background()
+	if _, err := remote.Get(ctx, "legacyrow000001"); err != errUnknownInstance {
+		t.Fatalf("legacy row err = %v, want errUnknownInstance", err)
+	}
+	created, err := remote.Create(ctx, "counter", "alice")
+	if err != nil {
+		t.Fatalf("create after upgrade: %v", err)
+	}
+	if created.ID == "" {
+		t.Fatal("create returned no instance")
+	}
+	for _, name := range []string{kindField, countField, leftField, rightField, ownerField} {
+		if !stateA.fields[name] {
+			t.Fatalf("tenant collection still lacks %q (has %v)", name, stateA.fields)
+		}
 	}
 }
 
@@ -329,10 +481,14 @@ func TestToolArgsCannotSelectTenant(t *testing.T) {
 	if err != nil {
 		t.Fatalf("store for alice: %v", err)
 	}
-	count, err := store.Apply(context.Background(), map[string]any{
+	created, err := store.Create(context.Background(), "counter", "alice")
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	next, err := store.Apply(context.Background(), created.ID, map[string]any{
 		"tenant": "b", "op": "increment"})
-	if err != nil || count != 1 {
-		t.Fatalf("apply = %d, %v; want 1", count, err)
+	if err != nil || next.Count != 1 {
+		t.Fatalf("apply = %+v, %v; want count 1", next, err)
 	}
 	if a, _, _ := stateA.snapshot(); a != 1 {
 		t.Fatalf("tenant a counter = %d, want 1", a)

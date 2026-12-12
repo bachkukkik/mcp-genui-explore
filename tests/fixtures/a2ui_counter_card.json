@@ -54,6 +54,7 @@
             "event": {
               "name": "genui_action",
               "context": {
+                "instance": "inst00000000001",
                 "op": "increment",
                 "step": 1
               }

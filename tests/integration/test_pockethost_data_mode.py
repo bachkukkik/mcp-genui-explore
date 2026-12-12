@@ -2,9 +2,9 @@
 
 The app runs with GENUI_TENANTS pointing at one throwaway tenant, which is a
 stock PocketBase process — the same version the app embeds, which is what a
-PocketHost instance runs. A user increments through MCP, and the tenant is
-read directly with its own superuser token: the count must be there, not in
-the app's pb_data.
+PocketHost instance runs. A user creates a card and increments it through
+MCP, and the tenant is read directly with its own superuser token: the
+instance's row must be there, not in the app's pb_data.
 
 Hermetic: both processes are local, in a temp dir, on free loopback ports, and
 are killed at the end of the module. Skips cleanly without the Go toolchain or
@@ -38,22 +38,26 @@ def test_remote_mode_reads_and_writes_the_tenant(live):
     result, text = app.text(token, "show_genui_card")
     assert result.get("isError") is not True, text
     assert "Count: 0" in text, text
-    # The card is served, but the tenant has not been touched by a read: the
-    # row is created on first write-or-read, so either None or 0 is correct.
-    assert tenant.counter() in (None, 0)
+    instance = harness.instance_of(result)
+    # Creating the card is a tenant write: the row exists at 0 before any
+    # click, and it lives on the tenant, not in the app's pb_data.
+    assert harness.count_of(tenant, instance) == 0
 
     for expected in (1, 2):
-        result, text = app.text(token, "genui_action", {"op": "increment"})
+        result, text = app.text(token, "genui_action",
+                                {"instance": instance, "op": "increment"})
         assert result.get("isError") is not True, text
         assert f"Count: {expected}" in text, text
-        assert tenant.counter() == expected, (
-            f"tenant a counter = {tenant.counter()}, want {expected}")
+        assert harness.count_of(tenant, instance) == expected, (
+            f"tenant a count = {harness.count_of(tenant, instance)}, "
+            f"want {expected}")
 
     # The app created the collection on the tenant through the superuser API.
     status, body = harness.request(
         tenant.url, "GET", "/api/collections/genui_state",
         token=tenant.token())
     assert status == 200, f"genui_state collection -> {status} {body[:200]}"
+    assert '"kind"' in body, body[:400]
 
 
 def test_embedded_mode_is_unchanged_without_tenants():
@@ -65,7 +69,9 @@ def test_embedded_mode_is_unchanged_without_tenants():
                         "carol-embedded-123", ["operator"])
         token = app.user_token("carol-embedded@example.test",
                                "carol-embedded-123")
-        result, text = app.text(token, "genui_action", {"op": "increment"})
+        instance = app.instance(token)
+        result, text = app.text(token, "genui_action",
+                                {"instance": instance, "op": "increment"})
         assert result.get("isError") is not True, text
         assert "Count: 1" in text, text
 
@@ -74,4 +80,4 @@ def test_embedded_mode_is_unchanged_without_tenants():
                                 harness.APP_ADMIN_PASSWORD)
         status, body = session.get("/admin")
         assert status == 200, status
-        assert 'name="tenant"' not in body, "embedded mode showed a tenant select" 
+        assert 'name="tenant"' not in body, "embedded mode showed a tenant select"

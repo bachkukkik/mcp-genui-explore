@@ -110,18 +110,18 @@ class Tenant:
         assert status == 200, f"tenant {self.slug} auth -> {status} {body[:200]}"
         return json.loads(body)["token"]
 
-    def counter(self):
-        """The tenant's own genui_state count, read directly — or None when
-        the collection or row does not exist yet."""
+    def record(self, instance):
+        """One instance's row, read directly — or None when the collection or
+        the row does not exist yet."""
         token = self.token()
         status, body = request(
             self.url, "GET",
-            "/api/collections/genui_state/records/genuistate00001",
+            f"/api/collections/genui_state/records/{instance}",
             token=token)
         if status == 404:
             return None
         assert status == 200, f"tenant {self.slug} read -> {status} {body[:200]}"
-        return json.loads(body)["counter"]
+        return json.loads(body)
 
 
 class App:
@@ -190,6 +190,33 @@ class App:
         joined = " ".join(item.get("text", "")
                           for item in result.get("content", []))
         return result, joined
+
+    def instance(self, token, tool="show_genui_card"):
+        """Create a card and return the instance id its context carries."""
+        result = self.call(token, tool)
+        assert result.get("isError") is not True, result
+        return instance_of(result)
+
+
+def instance_of(result):
+    """The instance id a card carries in its button context.
+
+    Every card names its instance in the A2UI action context, which is the
+    same value a click sends back, so a test reads the id the way a host does.
+    """
+    for message in result.get("structuredContent", {}).get("a2ui", []):
+        update = message.get("updateComponents") or {}
+        for component in update.get("components", []):
+            context = component.get("action", {}).get("event", {}).get("context", {})
+            if context.get("instance"):
+                return context["instance"]
+    raise AssertionError(f"card carries no instance: {result}")
+
+
+def count_of(tenant, instance):
+    """One instance's count on a tenant, with a missing row read as zero."""
+    record = tenant.record(instance)
+    return (record or {}).get("count", 0)
 
 
 HIDDEN = re.compile(r'<input type="hidden" name="([^"]+)" value="([^"]*)"')

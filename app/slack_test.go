@@ -1,11 +1,14 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/bachkukkik/mcp-genui-explore/genui"
 )
 
 // Slack request signing (S4, AC-GEN-017). The HMAC vector below is pinned so
@@ -86,7 +89,8 @@ func TestVerifySlackRejectsStaleTimestamp(t *testing.T) {
 }
 
 func TestSlackCardReply(t *testing.T) {
-	reply, err := slackCardReply(3, false)
+	state := &cardState{ID: "inst00000000001", Kind: genui.KindCounter, Count: 3}
+	reply, err := slackCardReply(state, false)
 	if err != nil {
 		t.Fatalf("build reply: %v", err)
 	}
@@ -111,7 +115,8 @@ func TestSlackCardReply(t *testing.T) {
 }
 
 func TestSlackCardReplyReplace(t *testing.T) {
-	reply, err := slackCardReply(4, true)
+	state := &cardState{ID: "inst00000000001", Kind: genui.KindCounter, Count: 4}
+	reply, err := slackCardReply(state, true)
 	if err != nil {
 		t.Fatalf("build reply: %v", err)
 	}
@@ -139,12 +144,64 @@ func TestAllowedResponseURL(t *testing.T) {
 		"https://slack.com.evil.example/x",
 		"https://notslack.com/x",
 		"https://127.0.0.1:8080/x",
-		"https://hooks.slack.com@evil.example/x",
+		"https://***@evil.example/x",
 		"",
 	}
 	for _, raw := range refused {
 		if _, ok := allowedResponseURL(raw); ok {
 			t.Errorf("accepted a non-Slack URL: %s", raw)
 		}
+	}
+}
+// AC-GEN-064: the /genui grammar makes a new counter card, "link" a new
+// mind-link card and "show <instance>" that card; every rendered button value
+// carries the instance it belongs to.
+func TestSlackCommandGrammar(t *testing.T) {
+	store, _ := testStore(t)
+	identity, _ := testIdentity(t)
+	api := &slack{data: &dataPlane{embedded: store}, ids: identity}
+	p := &principal{user: user{ID: "slack-user", Roles: []Role{roleOperator}},
+		kind: kindUser}
+	ctx := context.Background()
+
+	counter, refusal := api.commandState(ctx, store, p, nil)
+	if refusal != nil || counter == nil || counter.Kind != genui.KindCounter {
+		t.Fatalf("bare /genui = %+v, %+v; want a new counter", counter, refusal)
+	}
+	other, _ := api.commandState(ctx, store, p, []string{"show"})
+	if other == nil || other.ID == counter.ID {
+		t.Fatalf("a second bare /genui reused %q", counter.ID)
+	}
+
+	linked, refusal := api.commandState(ctx, store, p, []string{"link"})
+	if refusal != nil || linked == nil || linked.Kind != genui.KindMindlink {
+		t.Fatalf("/genui link = %+v, %+v; want a mind-link", linked, refusal)
+	}
+
+	shown, refusal := api.commandState(ctx, store, p, []string{"show", counter.ID})
+	if refusal != nil || shown == nil || shown.ID != counter.ID {
+		t.Fatalf("/genui show = %+v, %+v; want the counter", shown, refusal)
+	}
+
+	_, missing := api.commandState(ctx, store, p,
+		[]string{"show", "instnotthere001"})
+	if missing == nil || missing.ResponseType != "ephemeral" ||
+		!strings.Contains(missing.Text, "unknown card instance") {
+		t.Fatalf("unknown show = %+v", missing)
+	}
+	_, usage := api.commandState(ctx, store, p, []string{"dance"})
+	if usage == nil || !strings.Contains(usage.Text, "usage:") {
+		t.Fatalf("unknown verb = %+v", usage)
+	}
+
+	reply, err := slackCardReply(linked, false)
+	if err != nil {
+		t.Fatalf("mind-link reply: %v", err)
+	}
+	blocks, _ := json.Marshal(reply.Blocks)
+	if !strings.Contains(string(blocks), linked.ID) ||
+		!strings.Contains(reply.Text, "left 0, right 0") {
+		t.Fatalf("mind-link reply misses its instance or halves: %s / %q",
+			blocks, reply.Text)
 	}
 }

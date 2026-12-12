@@ -198,6 +198,7 @@ python3 -m pytest tests/integration -v
 python3 tests/e2e/genui_e2e.py   # builds the image, runs it, removes it
 python3 tests/e2e/identity_e2e.py --skip-build
 python3 tests/e2e/admin_e2e.py   # builds and runs the binary, no Docker
+python3 tests/e2e/instances_e2e.py   # instances, mind-link, web API, SSE
 
 # Machine gates (unit tier): pyramid, 80 columns, 20 KB per file, STE prose
 python3 scripts/audit_pyramid.py

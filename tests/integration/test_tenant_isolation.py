@@ -37,49 +37,59 @@ def live():
         yield stack
 
 
-def count_of(tenant):
-    """A tenant's count, with a never-created row read as zero."""
-    return tenant.counter() or 0
-
-
 def test_each_user_writes_only_its_tenant(live):
-    """AC-GEN-202: alice -> A twice, bob sees 0, bob's write leaves A alone."""
+    """AC-GEN-202: alice's card moves in A, bob's card is a separate row in B."""
     app, tenant_a, tenant_b = live.app, live.tenants["a"], live.tenants["b"]
 
+    alice_card = app.instance(live.alice)
     for expected in (1, 2):
-        result, text = app.text(live.alice, "genui_action", {"op": "increment"})
+        result, text = app.text(live.alice, "genui_action",
+                                {"instance": alice_card, "op": "increment"})
         assert result.get("isError") is not True, text
         assert f"Count: {expected}" in text, text
 
-    assert count_of(tenant_a) == 2
-    assert count_of(tenant_b) == 0, "tenant b saw alice's writes"
+    assert harness.count_of(tenant_a, alice_card) == 2
+    bob_card = app.instance(live.bob)
+    assert bob_card != alice_card, "two placements share one instance"
+    assert harness.count_of(tenant_b, bob_card) == 0, "tenant b saw alice's writes"
+    assert tenant_b.record(alice_card) is None, "tenant b holds a row for A's card"
 
-    result, text = app.text(live.bob, "show_genui_card")
-    assert result.get("isError") is not True, text
-    assert "Count: 0" in text, text
-
-    result, text = app.text(live.bob, "genui_action", {"op": "increment"})
+    result, text = app.text(live.bob, "genui_action",
+                            {"instance": bob_card, "op": "increment"})
     assert result.get("isError") is not True, text
     assert "Count: 1" in text, text
-    assert count_of(tenant_b) == 1
-    assert count_of(tenant_a) == 2, "tenant a moved when bob wrote"
+    assert harness.count_of(tenant_b, bob_card) == 1
+    assert harness.count_of(tenant_a, alice_card) == 2, "tenant a moved when bob wrote"
+
+    # The tenant that holds a card resolves it; the other cannot.
+    result, text = app.text(live.bob, "show_genui_card",
+                            {"instance": alice_card})
+    assert result.get("isError") is True, text
+    assert "unknown card instance" in text, text
+
+    live.alice_card = alice_card
+    live.bob_card = bob_card
 
 
 def test_tool_argument_cannot_select_a_tenant(live):
     """AC-GEN-202: {"tenant": "b"} in the arguments still writes A."""
-    app = live.app
+    app, tenant_a, tenant_b = live.app, live.tenants["a"], live.tenants["b"]
     result, text = app.text(live.alice, "genui_action",
-                            {"op": "increment", "tenant": "b"})
+                            {"instance": live.alice_card, "op": "increment",
+                             "tenant": "b"})
     assert result.get("isError") is not True, text
-    assert count_of(live.tenants["a"]) == 3, "the argument did not reach A"
-    assert count_of(live.tenants["b"]) == 1, "the argument selected tenant B"
+    assert harness.count_of(tenant_a, live.alice_card) == 3, (
+        "the argument did not reach A")
+    assert harness.count_of(tenant_b, live.bob_card) == 1, (
+        "the argument selected tenant B")
 
 
 def test_user_with_no_tenant_is_denied(live):
     """AC-GEN-202: no assignment means the denial, not a default tenant."""
     app = live.app
     for tool, arguments in (("show_genui_card", {}),
-                            ("genui_action", {"op": "increment"})):
+                            ("genui_action", {"instance": live.alice_card,
+                                              "op": "increment"})):
         result, text = app.text(live.carol, tool, arguments)
         assert result.get("isError") is True, f"{tool} was not denied: {text}"
         assert "no tenant assigned" in text, text
@@ -90,8 +100,8 @@ def test_user_with_no_tenant_is_denied(live):
     assert result.get("isError") is True, text
     assert "no tenant assigned" in text, text
 
-    assert count_of(live.tenants["a"]) == 3
-    assert count_of(live.tenants["b"]) == 1
+    assert harness.count_of(live.tenants["a"], live.alice_card) == 3
+    assert harness.count_of(live.tenants["b"], live.bob_card) == 1
 
 
 def test_non_superuser_cannot_write_own_tenant(live):

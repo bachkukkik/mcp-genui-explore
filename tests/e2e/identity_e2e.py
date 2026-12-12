@@ -20,9 +20,11 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta, timezone
 
+import instance_helpers
 import pb_auth
 import rbac_checks
 import slack_helpers
+import web_checks
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 IMAGE = os.environ.get("GENUI_IMAGE", "mcp-genui-explore:e2e")
@@ -213,16 +215,17 @@ def text_of(result):
     return " ".join(item.get("text", "") for item in result.get("content", []))
 
 
-def count():
-    status, body, _ = send(anon(), "GET", "/api/genui/card", headers={
-        "authorization": f"Bearer {STATIC_TOKEN}"})
+def web_card(instance):
+    """One instance as the web API sees it, read with the static token."""
+    status, body, _ = send(anon(), "GET", f"/api/genui/instances/{instance}",
+                           headers={"authorization": f"Bearer {STATIC_TOKEN}"})
     if status != 200:
-        raise SystemExit(f"count -> {status} {body[:200]}")
-    for message in json.loads(body)["messages"]:
-        update = message.get("updateDataModel", {})
-        if update.get("path") == "/":
-            return update["value"]["count"]
-    raise SystemExit("count: no root updateDataModel")
+        raise SystemExit(f"web card {instance} -> {status} {body[:200]}")
+    return json.loads(body)
+
+
+def web_count(instance):
+    return instance_helpers.count_of(web_card(instance))
 
 
 def bind(browser, nonce):
@@ -301,6 +304,9 @@ def ac_gen_130():
           status == 200 and rotated.get("refresh_token") and replay == 400
           and new_status == 200,
           f"refresh rotation -> 200, replay -> {replay}, new access -> {new_status}")
+    # Rotation retired the pair this flow started with: hand on the live one.
+    if rotated.get("access_token"):
+        flow["tokens"] = rotated
     return flow
 
 
@@ -329,14 +335,18 @@ def ac_gen_132():
           f"no token -> {no_token}, ?key=<static> -> {with_key}, "
           f"unknown bearer -> {unknown}")
 
-    before = count()
+    card = call(STATIC_TOKEN, "show_genui_card")
+    instance = instance_helpers.instance_of(card)
+    before = instance_helpers.count_of(card)
     status, response_headers, _ = rpc(STATIC_TOKEN, "tools/list")
-    result = call(STATIC_TOKEN, "genui_action", {"op": "increment"})
+    result = call(STATIC_TOKEN, "genui_action",
+                  {"instance": instance, "op": "increment"})
+    after = web_count(instance)
     check("AC-GEN-132",
           status == 200 and response_headers.get("www-authenticate") is None
-          and result.get("isError") is not True and count() == before + 1,
+          and result.get("isError") is not True and after == before + 1,
           f"static header -> {status}, service role operates, "
-          f"count {before} -> {count()}")
+          f"count {before} -> {after}")
 
 
 def ac_gen_133():
@@ -344,11 +354,13 @@ def ac_gen_133():
     token = flow["tokens"]["access_token"]
     listed = names(token)
     view = call(token, "show_genui_card")
+    instance = instance_helpers.instance_of(view)
     check("AC-GEN-133",
           view.get("isError") is not True and "show_ops_card" not in listed,
           f"viewer views counter, tools {sorted(listed)}")
 
-    denied = call(token, "genui_action", {"op": "increment"})
+    denied = call(token, "genui_action",
+                  {"instance": instance, "op": "increment"})
     text = text_of(denied)
     check("AC-GEN-133",
           denied.get("isError") is True and "not authorized" in text
@@ -364,11 +376,16 @@ def ac_gen_133():
 
 def ac_gen_134():
     flow = oauth_flow(OPERATOR_EMAIL, OPERATOR_PASSWORD)
-    before = count()
-    result = call(flow["tokens"]["access_token"], "genui_action", {"op": "increment"})
+    token = flow["tokens"]["access_token"]
+    card = call(token, "show_genui_card")
+    instance = instance_helpers.instance_of(card)
+    before = instance_helpers.count_of(card)
+    result = call(token, "genui_action",
+                  {"instance": instance, "op": "increment"})
+    after = web_count(instance)
     check("AC-GEN-134",
-          result.get("isError") is not True and count() == before + 1,
-          f"operator increment, count {before} -> {count()}")
+          result.get("isError") is not True and after == before + 1,
+          f"operator increment, count {before} -> {after}")
     return flow
 
 
@@ -397,7 +414,9 @@ def ac_gen_135(viewer, operator):
           f"linked viewer command -> {status} "
           f"response_type={document.get('response_type')}")
 
-    status, body = slack_helpers.action(BASE, SLACK_SECRET, "T-ORG", "U-VIEWER")
+    viewer_card = slack_helpers.instance_of(document)
+    status, body = slack_helpers.action(BASE, SLACK_SECRET, "T-ORG", "U-VIEWER",
+                                        viewer_card)
     denial = json.loads(body) if status == 200 else {}
     check("AC-GEN-135",
           status == 200 and denial.get("response_type") == "ephemeral"
@@ -408,11 +427,17 @@ def ac_gen_135(viewer, operator):
     operator_nonce = LINK.search(json.loads(body).get("text", ""))
     if operator_nonce:
         bind(operator, operator_nonce.group(1))
-    before = count()
-    status, _ = slack_helpers.action(BASE, SLACK_SECRET, "T-ORG", "U-OPERATOR")
+    # The link reply carries no card: a second command, now linked, does.
+    status, body = slack_helpers.command(BASE, SLACK_SECRET, "T-ORG", "U-OPERATOR")
+    operator_document = json.loads(body) if status == 200 else {}
+    operator_card = slack_helpers.instance_of(operator_document)
+    before = web_count(operator_card)
+    status, _ = slack_helpers.action(BASE, SLACK_SECRET, "T-ORG", "U-OPERATOR",
+                                     operator_card)
     check("AC-GEN-135",
-          status == 200 and count() == before + 1,
-          f"operator interaction -> {status}, count {before} -> {count()}")
+          status == 200 and web_count(operator_card) == before + 1,
+          f"operator interaction -> {status}, count {before} -> "
+          f"{web_count(operator_card)}")
 
     status, body = slack_helpers.command(BASE, SLACK_SECRET, "T-OTHER", "U-VIEWER")
     other = json.loads(body) if status == 200 else {}
@@ -420,41 +445,6 @@ def ac_gen_135(viewer, operator):
           other.get("response_type") == "ephemeral"
           and "/link?nonce=" in other.get("text", ""),
           f"same user id in another team -> {other.get('response_type')}")
-
-
-def ac_gen_136(viewer, operator, admin):
-    status, _, _ = send(anon(), "GET", "/api/genui/card")
-    check("AC-GEN-136", status == 401, f"web without a session -> {status}")
-
-    body = json.dumps({"name": "genui_action",
-                       "context": {"op": "increment"}}).encode()
-    status, _, _ = send(viewer["opener"], "GET", "/api/genui/card")
-    action_status, action, _ = send(viewer["opener"], "POST", "/api/genui/action",
-                                    body, {"content-type": "application/json"})
-    apps_status, apps, _ = send(viewer["opener"], "GET", "/api/genui/apps")
-    slugs = [app["slug"] for app in json.loads(apps)["apps"]]
-    ops_status, _, _ = send(viewer["opener"], "GET", "/api/genui/card?app=ops")
-    check("AC-GEN-136",
-          status == 200 and action_status == 403
-          and json.loads(action).get("action") == "act"
-          and "counter" in slugs and "ops" not in slugs and ops_status == 403,
-          f"viewer web: card {status}, action {action_status}, apps {slugs}, "
-          f"ops {ops_status}")
-
-    before = count()
-    status, _, _ = send(operator["opener"], "POST", "/api/genui/action", body,
-                        {"content-type": "application/json"})
-    check("AC-GEN-136",
-          status == 200 and count() == before + 1,
-          f"operator web action -> {status}, count {before} -> {count()}")
-
-    apps_status, apps, _ = send(admin["opener"], "GET", "/api/genui/apps")
-    ops_status, ops, _ = send(admin["opener"], "GET", "/api/genui/card?app=ops")
-    admin_slugs = [app["slug"] for app in json.loads(apps)["apps"]]
-    check("AC-GEN-136",
-          apps_status == 200 and "ops" in admin_slugs and ops_status == 200
-          and "GenUI Ops" in ops,
-          f"admin web: apps {admin_slugs}, ops card {ops_status}")
 
 
 def main():
@@ -479,7 +469,8 @@ def main():
         viewer = ac_gen_133()
         operator = ac_gen_134()
         ac_gen_135(viewer, operator)
-        ac_gen_136(viewer, operator, admin)
+        web_checks.check_136(send, anon, call, text_of, check,
+                             STATIC_TOKEN, viewer, operator, admin)
         rbac_checks.check_137(BASE, superuser, check)
     finally:
         if failures:

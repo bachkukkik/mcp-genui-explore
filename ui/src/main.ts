@@ -1,9 +1,10 @@
 // One renderer, two mounting modes:
-//   * inside an MCP host  — the HTML is served as `ui://genui/card`
+//   * inside an MCP host  — the HTML is served as `ui://genui/card` and
 //     (text/html;profile=mcp-app); the MCP Apps `App` handshake delivers the
 //     tool result and button actions go back out as `tools/call`.
-//   * standalone at `/`   — no host parent, so the card is fetched from
-//     `GET /api/genui/card` and actions POST to `/api/genui/action`.
+//   * standalone at `/`   — no host parent, so the card is an INSTANCE read
+//     from `GET /api/genui/instances/{id}`, actions POST to .../action, and
+//     `GET .../events` pushes a change made in another tab.
 import {html, render} from 'lit';
 import {A2uiSurface} from '@a2ui/lit';
 import {MessageProcessor} from '@a2ui/web_core';
@@ -13,8 +14,17 @@ import {renderMarkdown} from '@a2ui/markdown-it';
 import {App, PostMessageTransport} from '@modelcontextprotocol/ext-apps';
 
 const A2UI_MIME = 'application/a2ui+json';
-const SURFACE_ID = 'genui_card';
+// Both card kinds have their own surface id; the same bundle draws either.
+const SURFACE_IDS = new Set(['genui_card', 'genui_mindlink']);
 const HANDSHAKE_TIMEOUT_MS = 3000;
+// Standalone only: the instance this page is attached to, remembered across a
+// reload. Session storage is a try/catch surface because a host sandbox can be
+// opaque-origin.
+const INSTANCE_KEY = 'genui.instance';
+const KIND_KEY = 'genui.kind';
+const MIND_LINK_HINT = 'open this page in another tab with the same ?instance= '
+  + 'to link them; in chat ask for show_genui_card or show_mindlink_card with '
+  + 'that instance; in Slack use /genui show <instance>.';
 
 setMarkdownRenderer(renderMarkdown);
 
@@ -29,10 +39,14 @@ for (const component of basicCatalog.components.values()) {
 
 const root = document.querySelector<HTMLElement>('#surface-root')!;
 const statusEl = document.querySelector<HTMLElement>('#status')!;
+const toolbarEl = document.querySelector<HTMLElement>('#standalone-toolbar')!;
+const metaEl = document.querySelector<HTMLElement>('#instance-meta')!;
 
 const hosted = window.parent !== window;
 let app: App | undefined;
 let surface: {id: string} | undefined;
+let instance = '';
+let stream: EventSource | undefined;
 
 function setStatus(text: string) {
   statusEl.classList.remove('status-error');
@@ -48,6 +62,30 @@ function setStatusError(text: string) {
 
 function clearStatusError() {
   if (statusEl.classList.contains('status-error')) setStatus('');
+}
+
+function remember(key: string, value: string) {
+  try {
+    sessionStorage.setItem(key, value);
+  } catch {
+    // Opaque-origin sandbox: the URL query is the only memory this page has.
+  }
+}
+
+function recall(key: string): string {
+  try {
+    return sessionStorage.getItem(key) ?? '';
+  } catch {
+    return '';
+  }
+}
+
+function forget(key: string) {
+  try {
+    sessionStorage.removeItem(key);
+  } catch {
+    // Nothing to forget when storage is unavailable.
+  }
 }
 
 /** First text item of a CallToolResult, or a JSON error body, as one line. */
@@ -110,6 +148,7 @@ function looksLikeA2UI(messages: any[]): boolean {
 function messagesFrom(payload: any): any[] {
   if (!payload) return [];
   if (Array.isArray(payload)) return payload;
+  if (Array.isArray(payload.a2ui)) return payload.a2ui;
   if (Array.isArray(payload.messages)) return payload.messages;
   // structuredContent is the only shape claude.ai forwards unflattened.
   if (Array.isArray(payload.structuredContent?.a2ui)) {
@@ -131,20 +170,29 @@ function messagesFrom(payload: any): any[] {
   return [];
 }
 
-async function ingest(payload: any) {
-  const messages = messagesFrom(payload);
+async function applyMessages(messages: any[]) {
   if (messages.length === 0) return;
   await processor.processMessages(messages);
   setStatus(`${messages.length} A2UI message(s) applied`);
 }
 
+async function ingest(payload: any) {
+  await applyMessages(messagesFrom(payload));
+}
+
+/** The instance an action belongs to: the one its context names, else ours. */
+function actionInstance(context: any): string {
+  return typeof context?.instance === 'string' && context.instance ? context.instance : instance;
+}
+
 const processor = new MessageProcessor(
   [basicCatalog],
   async (action) => {
-    const call = {name: action.name, arguments: action.context ?? {}};
+    const context = action.context ?? {};
+    const target = actionInstance(context);
     try {
       if (app) {
-        const result = await app.callServerTool(call);
+        const result = await app.callServerTool({name: action.name, arguments: context});
         if (result?.isError) {
           setStatusError(errorText(result, 'action failed'));
           return;
@@ -153,11 +201,15 @@ const processor = new MessageProcessor(
         await ingest(result);
         return;
       }
-      const res = await fetch('/api/genui/action', {
+      if (!target) {
+        setStatusError('this card is not attached to an instance');
+        return;
+      }
+      const res = await fetch(`/api/genui/instances/${encodeURIComponent(target)}/action`, {
         method: 'POST',
         credentials: 'same-origin',
         headers: {'content-type': 'application/json'},
-        body: JSON.stringify({name: action.name, context: action.context ?? {}}),
+        body: JSON.stringify(context),
       });
       if (res.status === 401) {
         showLogin('Sign-in required.');
@@ -173,13 +225,8 @@ const processor = new MessageProcessor(
         setStatusError(errorText(body, `action failed: HTTP ${res.status}`));
         return;
       }
-      const payload = await res.json();
-      if (payload?.isError) {
-        setStatusError(errorText(payload, 'action failed'));
-        return;
-      }
       clearStatusError();
-      await ingest(payload);
+      await ingest(await res.json());
     } catch (err: any) {
       setStatusError(`action failed: ${err?.message ?? String(err)}`);
     }
@@ -194,19 +241,146 @@ const processor = new MessageProcessor(
 );
 
 processor.onSurfaceCreated((created: {id: string}) => {
-  if (created.id !== SURFACE_ID) return;
+  if (!SURFACE_IDS.has(created.id)) return;
   surface = created;
   paint();
 });
 
-async function loadFromHttp() {
-  const res = await fetch('/api/genui/card', {credentials: 'same-origin'});
+/** Show which card this page is attached to, and how to link another tab. */
+function showInstanceLine() {
+  if (hosted) return;
+  metaEl.textContent = '';
+  if (!instance) {
+    metaEl.hidden = true;
+    return;
+  }
+  const id = document.createElement('code');
+  id.textContent = instance;
+  const hint = document.createElement('span');
+  hint.textContent = MIND_LINK_HINT;
+  metaEl.append('Instance ', id, ' — ', hint);
+  metaEl.hidden = false;
+}
+
+/** Adopt an instance id and kind: URL query, memory and storage agree. */
+function adoptInstance(id: string, kind: string) {
+  instance = id;
+  remember(INSTANCE_KEY, id);
+  remember(KIND_KEY, kind);
+  const url = new URL(window.location.href);
+  url.searchParams.set('instance', id);
+  url.searchParams.set('kind', kind);
+  window.history.replaceState(null, '', url);
+  showInstanceLine();
+}
+
+async function readJson(res: Response): Promise<any> {
+  try {
+    return await res.json();
+  } catch {
+    return undefined;
+  }
+}
+
+/** Create a card of `kind` and switch this page to it. */
+async function createInstance(kind: string) {
+  const res = await fetch('/api/genui/instances', {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: {'content-type': 'application/json'},
+    body: JSON.stringify({kind}),
+  });
   if (res.status === 401) {
     showLogin('Sign-in required.');
     return;
   }
+  if (!res.ok) {
+    const body = await readJson(res);
+    setStatusError(errorText(body, `cannot create card: HTTP ${res.status}`));
+    return;
+  }
+  const payload = await readJson(res);
+  const id = typeof payload?.instance === 'string' ? payload.instance : '';
+  if (!id) {
+    setStatusError('cannot create card: the server returned no instance');
+    return;
+  }
+  clearStatusError();
+  adoptInstance(id, typeof payload?.kind === 'string' ? payload.kind : kind);
+  await applyMessages(messagesFrom(payload));
+  openStream();
+}
+
+/** Read the card this page is attached to, or start a new one. */
+async function loadInstance() {
+  const res = await fetch(`/api/genui/instances/${encodeURIComponent(instance)}`, {
+    credentials: 'same-origin',
+  });
+  if (res.status === 401) {
+    showLogin('Sign-in required.');
+    return;
+  }
+  if (res.status === 404) {
+    // A stale id from another deployment: start clean rather than render
+    // nothing.
+    forget(INSTANCE_KEY);
+    forget(KIND_KEY);
+    instance = '';
+    showInstanceLine();
+    await createInstance('counter');
+    return;
+  }
   if (!res.ok) throw new Error(`card fetch failed: HTTP ${res.status}`);
-  await ingest(await res.json());
+  const payload = await readJson(res);
+  if (typeof payload?.kind === 'string') remember(KIND_KEY, payload.kind);
+  showInstanceLine();
+  await applyMessages(messagesFrom(payload));
+  openStream();
+}
+
+/** Follow this instance's server-pushed changes (another tab, another click). */
+function openStream() {
+  if (hosted || !instance) return;
+  stream?.close();
+  const url = `/api/genui/instances/${encodeURIComponent(instance)}/events`;
+  const source = new EventSource(url);
+  source.addEventListener('a2ui', (event) => {
+    const messages = parseJsonArray((event as MessageEvent).data);
+    if (messages.length > 0) void applyMessages(messages);
+  });
+  stream = source;
+}
+
+function addToolbarButton(label: string, kind: string) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.textContent = label;
+  button.addEventListener('click', () => void createInstance(kind));
+  toolbarEl.append(button);
+}
+
+function startStandalone() {
+  const params = new URLSearchParams(window.location.search);
+  const fromUrl = (params.get('instance') ?? '').trim();
+  const kindFromUrl = (params.get('kind') ?? '').trim();
+  if (fromUrl) {
+    instance = fromUrl;
+    adoptInstance(fromUrl, kindFromUrl || recall(KIND_KEY) || 'counter');
+  } else if (kindFromUrl) {
+    instance = '';
+  } else {
+    instance = recall(INSTANCE_KEY);
+    if (instance) adoptInstance(instance, recall(KIND_KEY) || 'counter');
+  }
+  toolbarEl.hidden = false;
+  addToolbarButton('New counter card', 'counter');
+  addToolbarButton('New mind-link card', 'mindlink');
+  showInstanceLine();
+  if (instance) {
+    void loadInstance().catch((err: any) => setStatus(`cannot load card: ${err.message}`));
+    return;
+  }
+  void createInstance(kindFromUrl || 'counter');
 }
 
 function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
@@ -235,8 +409,8 @@ async function start() {
       );
       setStatus('connected to MCP host');
       // Hosted frames are opaque-origin srcdoc documents: a relative URL has
-      // no base to resolve against, so `loadFromHttp` is standalone-only and
-      // the host owns data delivery once the handshake succeeds.
+      // no base to resolve against, so HTTP and EventSource are
+      // standalone-only and the host owns data delivery.
       return;
     } catch (err) {
       console.warn('[genui] MCP handshake failed:', err);
@@ -246,7 +420,7 @@ async function start() {
     }
   }
   try {
-    await loadFromHttp();
+    startStandalone();
   } catch (err: any) {
     setStatus(`cannot load card: ${err.message}`);
   }
@@ -254,6 +428,6 @@ async function start() {
 
 // Small debug handle: the renderer owns the DOM, so a browser console needs a
 // way in when a surface silently stays empty.
-(window as any).__genui = {processor, ingest, getSurface: () => surface};
+(window as any).__genui = {processor, ingest, getSurface: () => surface, getInstance: () => instance};
 
 void start();

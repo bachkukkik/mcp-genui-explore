@@ -39,7 +39,7 @@ def test_ac_gen_010_fly_stops_when_idle():
 def test_ac_gen_010_fly_mounts_the_data_volume():
     """AC-GEN-010: SQLite lives on a volume, so a stopped machine keeps state."""
     config = _fly()
-    assert config["app"] == "mcp-genui-explorer"
+    assert config["app"] == "mcp-genui-explore"
     assert config["build"]["dockerfile"] == "Dockerfile"
     # Fly accepts a single `[mounts]` table; `[[mounts]]` is the list form.
     mounts = config["mounts"]

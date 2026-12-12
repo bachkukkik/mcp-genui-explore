@@ -92,11 +92,12 @@ with a `pb_data` volume and a binary healthcheck. It tracks no `ports:`
 mapping (AC-GEN-006); host access is a gitignored
 `docker-compose.override.yml`, and Dokploy reaches 8090 through its proxy.
 
-`fly.toml` runs the same image: app `mcp-genui-explorer`, region `sin`,
+`fly.toml` targets the same image: app `mcp-genui-explore`, region `sin`,
 internal port 8090, `force_https`, `auto_stop_machines = "stop"`,
 `min_machines_running = 0`, `shared-cpu-1x` with 256 MB, and a `pb_data`
-volume. Secrets come from `fly secrets set`; `MCP_BEARER_TOKEN` is never in
-the file.
+volume. No Fly machine runs now: the previous app was torn down 2026-12-12.
+Secrets come from `fly secrets set`; `MCP_BEARER_TOKEN` is never in the
+file.
 
 ### Test tiers and CI
 

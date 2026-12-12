@@ -1,6 +1,7 @@
 # Fly.io — the same image as docker compose (PRD 01 P6).
-# Fly app name kept: live service, URL = OAuth audience; repo mcp-genui-explore
-app = "mcp-genui-explorer"
+# Not deployed: the previous instance was torn down 2026-12-12. Before deploy,
+# set PUBLIC_BASE_URL to this app's URL; the OAuth audience derives from it.
+app = "mcp-genui-explore"
 primary_region = "sin"
 
 [build]

@@ -1,6 +1,6 @@
 # mcp-genui-explore — Product Requirements Document
 
-> Version: 0.5.1
+> Version: 0.5.2
 > Date: 2026-12-12
 > Status: **Draft** — exploration charter, not a shipping contract
 > Knowledge Base: `kb/`
@@ -81,3 +81,4 @@ encodes the tier, per the table above.
 | 0.4.0 | 2026-12-10 | PRD 11 (role administration): an admin-only `/admin` console, `/api/admin` JSON API and `set_user_roles` MCP tool, all writing roles through one guarded path. |
 | 0.5.0 | 2026-12-10 | Template conversion: the Python demo service is removed; the test tiers name the Go binary, the Vite UI and the Python e2e drivers; PRD 02 literals (port, test files) match the code. |
 | 0.5.1 | 2026-12-12 | Repository renamed to mcp-genui-explore (module path, image tag, docs). Live hostnames and the Fly app name keep the old name. |
+| 0.5.2 | 2026-12-12 | Fly app torn down; fly.toml now targets the mcp-genui-explore app (undeployed); docs mark the Fly host as historical. |

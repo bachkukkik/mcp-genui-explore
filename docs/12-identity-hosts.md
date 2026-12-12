@@ -24,7 +24,7 @@ beside the host results.
 |---|---|
 | Commit | `fd14e71` on `main`; denial UX re-verified on `99f28c0`; role admin and the Open WebUI viewer path on `b7b8bd6` |
 | Dokploy | stack `genui`, `https://mcp-genui-kmchze-bbfda1.bachkukkik.com` |
-| Fly | `https://mcp-genui-explorer.fly.dev`, `shared-cpu-1x` 256 MB, auto-stop, 1 GB volume, region `sin` |
+| Fly (historical) | `https://mcp-genui-explorer.fly.dev`, `shared-cpu-1x` 256 MB, auto-stop, 1 GB volume, region `sin`; torn down 2026-12-12 |
 | Identity store | PocketBase `users`, roles `viewer` / `operator` / `admin` |
 | Idle shape | Fly idle RSS ~32 MB; self-host `$0` marginal |
 
@@ -117,15 +117,16 @@ sign-in step, so one session serves the web UI and the consent screen.
 
 The Fly image is `scratch`, so it has no shell, and `fly ssh` failed to
 authenticate from this environment. `flyctl machine exec <id> "/genui superuser
-upsert EMAIL PASS --dir=/pb_data"` works to create a superuser. PocketBase
-truncates the `pbinstall` URL in its logs, so that URL is unusable. Dokploy
-offers no exec path at all, which is why role administration is in-app
-(PRD 11).
+upsert EMAIL PASS --dir=/pb_data"` worked to create a superuser. PocketBase
+truncates the `pbinstall` URL in its logs, so that URL is unusable. This Fly
+path is historical: the app was torn down 2026-12-12, so no machine remains to
+exec into. Dokploy offers no exec path at all, which is why role
+administration is in-app (PRD 11).
 
 ## Verification
 
 ```bash
-export GENUI_URL=https://mcp-genui-explorer.fly.dev
+export GENUI_URL=https://mcp-genui-kmchze-bbfda1.bachkukkik.com
 export MCP_BEARER_TOKEN=...   # deployment env value, never tracked
 
 curl -fsS "$GENUI_URL/.well-known/oauth-protected-resource" \
@@ -165,8 +166,8 @@ Manual host checks:
 
 ## What Works
 
-- Both hosts serve the protected-resource and authorization-server metadata
-  with the correct public URLs.
+- Both hosts served the protected-resource and authorization-server metadata
+  with the correct public URLs (the Fly app is torn down, 2026-12-12).
 - `/mcp` answers 401 with `resource_metadata` for a missing or bad token, 200
   for the header bearer, and 401 for a `?key=` token.
 - Anonymous signup is closed: `POST /api/collections/users/records` answers
@@ -201,9 +202,9 @@ Manual host checks:
 - **Role self-escalation in the first identity build (historical)** — default
   `users` rules allowed public signup with `roles: ["admin"]` and a self-PATCH
   of `roles`.
-- **Fly shell access is unavailable** — the `scratch` image has no shell and
-  `fly ssh` failed to authenticate from this environment; only `machine exec`
-  reaches the binary.
+- **Fly shell access was unavailable (historical)** — the `scratch` image has
+  no shell and `fly ssh` failed to authenticate from this environment; only
+  `machine exec` reached the binary, and the app is torn down (2026-12-12).
 - **Open WebUI per-user authorization** — the grant is stored per account and
   an OAuth 2.1 tool cannot be a default tool, so every user repeats the flow.
 - **Remote data mode is verified locally only** — AC-GEN-201 and AC-GEN-202 are
@@ -216,8 +217,9 @@ Manual host checks:
 - The `users` collection gets `createRule` nil and an `updateRule` that forbids
   `roles`, plus request hooks; AC-GEN-137 keeps it closed, and the exposed
   `?key=` token was rotated on all three services.
-- Fly uses `flyctl machine exec <id> "/genui superuser upsert ..."` for
-  one-off admin work, because the image stays `scratch` for size.
+- Fly used `flyctl machine exec <id> "/genui superuser upsert ..."` for
+  one-off admin work, because the image stays `scratch` for size; historical,
+  since the app is torn down (2026-12-12).
 - Each Open WebUI user authorizes once; the PRD records that the tool cannot be
   a default, so no configuration workaround is attempted.
 - Remote data mode is implemented (PRD 02): `GENUI_TENANTS` names each tenant,
@@ -228,9 +230,9 @@ Manual host checks:
 ## Verdict
 
 **Partial.** All four surfaces authenticate their own user and enforce the role
-gate on the wire, and in-app role administration now covers both hosts with no
-shell, so AC-GEN-041 has its second user. Two items stay open: remote data
-tenancy is implemented and verified locally against stock PocketBase tenants
-but not yet against a real PocketHost instance, and Open WebUI's per-user
-authorization is a host property — each account authorizes once and an OAuth
-2.1 tool cannot be a default tool.
+gate on the wire, and in-app role administration now covers the Dokploy stack
+with no shell, so AC-GEN-041 has its second user. Two items stay open: remote
+data tenancy is implemented and verified locally against stock PocketBase
+tenants but not yet against a real PocketHost instance, and Open WebUI's
+per-user authorization is a host property — each account authorizes once and an
+OAuth 2.1 tool cannot be a default tool.

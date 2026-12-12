@@ -83,8 +83,9 @@ python3 scripts/gen-env.py --update
 | genui | 8090 | Go 1.27 + PocketBase (embedded) | MCP + A2UI app, OAuth 2.1, Slack, admin, web UI |
 
 The container port is 8090. No host port is bound by default; opt in per
-deployment via a gitignored `docker-compose.override.yml`. Fly.io uses the same
-image (`fly.toml`, internal port 8090, `shared-cpu-1x` 256 MB, auto-stop).
+deployment via a gitignored `docker-compose.override.yml`. Fly.io uses the
+same image (`fly.toml`, internal port 8090, `shared-cpu-1x` 256 MB, auto-stop;
+no Fly machine runs now).
 
 ## Repository Structure
 

@@ -114,7 +114,7 @@ message in place, 3 to 4.
 | Auth | PRD 08 landed; the manual host re-run is `docs/12-identity-hosts.md` |
 | Remote data mode | Built after this run; AC-GEN-201/202 green (PRD 02, docs/12) |
 | Degrade path | Built; AC-GEN-014 green (PRD 02) |
-| Fly.io | Deployed after this run: `mcp-genui-explorer.fly.dev` (docs/12) |
+| Fly.io | Deployed after this run: `mcp-genui-explorer.fly.dev` (docs/12); torn down 2026-12-12, no Fly deployment now |
 | Slack in CI | The e2e test cannot sign a real `response_url`, so the CA defect escapes CI |
 | Token transport | Resolved: `?key=` is removed; only `Authorization: Bearer` is read |
 

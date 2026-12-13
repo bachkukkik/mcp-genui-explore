@@ -22,6 +22,7 @@ const (
 	tokensCollection     = "oauth_tokens"
 	identitiesCollection = "identities"
 	noncesCollection     = "link_nonces"
+	superusersCollection = "_superusers"
 
 	rolesField = "roles"
 )
@@ -43,7 +44,8 @@ type identityStore struct {
 }
 
 // newIdentityStore creates or verifies every collection, seeds the gated app
-// catalogue, and seeds the bootstrap admin when the two env names are set.
+// catalogue, then reconciles the bootstrap admin when the two env names are
+// set.
 func newIdentityStore(app core.App) (*identityStore, error) {
 	if err := ensureRolesField(app); err != nil {
 		return nil, err
@@ -121,7 +123,7 @@ func newIdentityStore(app core.App) (*identityStore, error) {
 	if err := store.seedApps(); err != nil {
 		return nil, err
 	}
-	if err := store.seedBootstrapAdmin(); err != nil {
+	if err := store.reconcileBootstrapAdmin(); err != nil {
 		return nil, err
 	}
 	return store, nil
@@ -207,26 +209,88 @@ func (s *identityStore) seedApps() error {
 	return nil
 }
 
-// seedBootstrapAdmin creates one admin only when both env names are set and
-// the email does not exist yet. The password is never logged.
-func (s *identityStore) seedBootstrapAdmin() error {
+// reconcileBootstrapAdmin makes the env pair authoritative on every boot:
+// the users record and PocketBase's `_superusers` record both end up with
+// the env password, so a password changed in the console cannot orphan what
+// the operator deployed. The password is never logged.
+func (s *identityStore) reconcileBootstrapAdmin() error {
 	email := strings.TrimSpace(os.Getenv("GENUI_BOOTSTRAP_ADMIN_EMAIL"))
 	password := os.Getenv("GENUI_BOOTSTRAP_ADMIN_PASSWORD")
 	if email == "" || password == "" {
 		return nil
 	}
-	if _, err := s.app.FindAuthRecordByEmail(usersCollection, email); err == nil {
-		return nil
+	if err := s.reconcileUser(email, password); err != nil {
+		return fmt.Errorf("reconcile bootstrap admin: %w", err)
 	}
-	if _, err := s.createUser(email, password, []Role{roleAdmin}); err != nil {
-		return fmt.Errorf("seed bootstrap admin: %w", err)
+	if err := s.reconcileSuperuser(email, password); err != nil {
+		return fmt.Errorf("reconcile bootstrap superuser: %w", err)
 	}
-	log.Printf("identity: seeded bootstrap admin %s", email)
+	log.Printf("identity: reconciled bootstrap admin %s", email)
 	return nil
 }
 
-// createUser is the one path to a users record, used by the bootstrap seed and
-// by tests.
+// reconcileUser creates the admin when the email is unknown. An existing
+// record takes the env password, `verified`, and the admin role in at most
+// one save; any other role it holds survives.
+func (s *identityStore) reconcileUser(email, password string) error {
+	record, err := s.app.FindAuthRecordByEmail(usersCollection, email)
+	if err != nil {
+		_, err := s.createUser(email, password, []Role{roleAdmin})
+		return err
+	}
+	changed := false
+	if !record.ValidatePassword(password) {
+		record.SetPassword(password)
+		changed = true
+	}
+	if !record.GetBool("verified") {
+		record.Set("verified", true)
+		changed = true
+	}
+	roles := record.GetStringSlice(rolesField)
+	if !containsRole(roles, roleAdmin) {
+		record.Set(rolesField, append(roles, string(roleAdmin)))
+		changed = true
+	}
+	if !changed {
+		return nil
+	}
+	return s.app.Save(record)
+}
+
+// reconcileSuperuser upserts the PocketBase admin so /_ accepts the same
+// credentials. A superuser token is still not an app credential: only
+// userFromToken decides that, and it refuses every collection but users.
+func (s *identityStore) reconcileSuperuser(email, password string) error {
+	record, err := s.app.FindAuthRecordByEmail(superusersCollection, email)
+	if err == nil {
+		if record.ValidatePassword(password) {
+			return nil
+		}
+		record.SetPassword(password)
+		return s.app.Save(record)
+	}
+	collection, err := s.app.FindCollectionByNameOrId(superusersCollection)
+	if err != nil {
+		return err
+	}
+	record = core.NewRecord(collection)
+	record.SetEmail(email)
+	record.SetPassword(password)
+	return s.app.Save(record)
+}
+
+func containsRole(roles []string, want Role) bool {
+	for _, role := range roles {
+		if role == string(want) {
+			return true
+		}
+	}
+	return false
+}
+
+// createUser is the one path to a users record, used by the bootstrap
+// reconcile and by tests.
 func (s *identityStore) createUser(email, password string, roles []Role) (*user, error) {
 	collection, err := s.app.FindCollectionByNameOrId(usersCollection)
 	if err != nil {

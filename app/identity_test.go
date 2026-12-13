@@ -1,10 +1,15 @@
 package main
 
 import (
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/pocketbase/dbx"
+	"github.com/pocketbase/pocketbase/tests"
 )
 
 // Unit coverage for the decision and the binding store (PRD 08,
@@ -163,4 +168,151 @@ func TestTokenStoreHoldsHashesOnly(t *testing.T) {
 	if record.GetString("token_sha256") == pair.Access {
 		t.Fatal("token_sha256 holds the raw value")
 	}
+}
+
+// AC-GEN-040: the bootstrap env pair is authoritative on every boot, for both
+// the users collection and PocketBase's own `_superusers` collection.
+func TestBootstrapAdminReconcile(t *testing.T) {
+	t.Log("AC-GEN-040: bootstrap admin reconciles on every boot")
+
+	app, err := tests.NewTestApp()
+	if err != nil {
+		t.Fatalf("test app: %v", err)
+	}
+	t.Cleanup(app.Cleanup)
+	t.Setenv("PUBLIC_BASE_URL", testBase)
+
+	const email = "bootstrap@example.test"
+	t.Setenv("GENUI_BOOTSTRAP_ADMIN_EMAIL", email)
+
+	// boot runs the real startup path with one password, so a second call is
+	// a second boot over the same data.
+	boot := func(password string) *identityStore {
+		t.Setenv("GENUI_BOOTSTRAP_ADMIN_PASSWORD", password)
+		store, err := newIdentityStore(app)
+		if err != nil {
+			t.Fatalf("boot: %v", err)
+		}
+		return store
+	}
+
+	first := boot("first-password-1")
+	assertBootstrapAdmin(t, first, email, "first-password-1")
+	if !loginAccepted(first, email, "first-password-1") {
+		t.Fatal("first boot: the env password does not log in")
+	}
+
+	// The console password change is what orphaned the env pair in
+	// production, so a boot has to undo it.
+	record, err := app.FindAuthRecordByEmail(usersCollection, email)
+	if err != nil {
+		t.Fatalf("load users record: %v", err)
+	}
+	record.SetPassword("console-password-3")
+	if err := app.Save(record); err != nil {
+		t.Fatalf("console password change: %v", err)
+	}
+	if !loginAccepted(first, email, "console-password-3") {
+		t.Fatal("console password change did not take")
+	}
+
+	second := boot("second-password-2")
+	assertBootstrapAdmin(t, second, email, "second-password-2")
+	assertPassword(t, second, usersCollection, email, "second-password-2", true)
+	assertPassword(t, second, usersCollection, email, "first-password-1", false)
+	assertPassword(t, second, usersCollection, email, "console-password-3", false)
+	assertPassword(t, second, superusersCollection, email,
+		"first-password-1", false)
+	assertPassword(t, second, superusersCollection, email,
+		"console-password-3", false)
+	if loginAccepted(second, email, "first-password-1") {
+		t.Fatal("the previous env password still logs in")
+	}
+
+	// A `_superusers` token is still not an app credential (PRD 08).
+	superuser, err := second.app.FindAuthRecordByEmail(superusersCollection,
+		email)
+	if err != nil {
+		t.Fatalf("load superuser record: %v", err)
+	}
+	token, err := superuser.NewAuthToken()
+	if err != nil {
+		t.Fatalf("superuser token: %v", err)
+	}
+	if _, err := second.userFromToken(token); err == nil {
+		t.Fatal("a _superusers token was accepted as an app credential")
+	}
+
+	// Idempotent: the same boot again keeps one working login and one
+	// record per collection.
+	third := boot("second-password-2")
+	assertBootstrapAdmin(t, third, email, "second-password-2")
+	assertCount(t, third, usersCollection, email, 1)
+	assertCount(t, third, superusersCollection, email, 1)
+}
+
+// assertBootstrapAdmin checks both records and the login handler for one
+// credential pair.
+func assertBootstrapAdmin(t *testing.T, store *identityStore,
+	email, password string) {
+	t.Helper()
+	assertPassword(t, store, usersCollection, email, password, true)
+	assertPassword(t, store, superusersCollection, email, password, true)
+	record, err := store.app.FindAuthRecordByEmail(usersCollection, email)
+	if err != nil {
+		t.Fatalf("users record %s: %v", email, err)
+	}
+	roles := record.GetStringSlice(rolesField)
+	if !containsRole(roles, roleAdmin) {
+		t.Fatalf("roles = %v, want admin", roles)
+	}
+	if !record.GetBool("verified") {
+		t.Fatal("the bootstrap admin is not verified")
+	}
+	if !loginAccepted(store, email, password) {
+		t.Fatal("the env password does not log in")
+	}
+}
+
+// assertPassword is the check the login handler makes, per collection.
+func assertPassword(t *testing.T, store *identityStore, collection, email,
+	password string, want bool) {
+	t.Helper()
+	record, err := store.app.FindAuthRecordByEmail(collection, email)
+	if err != nil {
+		t.Fatalf("%s record %s: %v", collection, email, err)
+	}
+	if got := record.ValidatePassword(password); got != want {
+		t.Fatalf("%s record %s: validates = %v, want %v",
+			collection, email, got, want)
+	}
+}
+
+// assertCount pins the row count for one email, so a reconcile that inserts
+// on every boot fails here.
+func assertCount(t *testing.T, store *identityStore, collection, email string,
+	want int64) {
+	t.Helper()
+	got, err := store.app.CountRecords(collection, dbx.HashExp{"email": email})
+	if err != nil {
+		t.Fatalf("count %s: %v", collection, err)
+	}
+	if got != want {
+		t.Fatalf("%s holds %d rows for %s, want %d", collection, got, email, want)
+	}
+}
+
+// loginAccepted posts the browser login form: 303 is the success shape, and
+// 401 is the bug this test exists for.
+func loginAccepted(store *identityStore, email, password string) bool {
+	const csrf = "unit-tier-csrf-token-for-the-bootstrap-test"
+	form := url.Values{"email": {email}, "password": {password},
+		"csrf": {csrf}, "next": {"/"}}
+	request := httptest.NewRequest(http.MethodPost, "/login",
+		strings.NewReader(form.Encode()))
+	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	request.AddCookie(&http.Cookie{Name: csrfCookie, Value: csrf})
+	recorder := httptest.NewRecorder()
+	newLoginServer(store).post(recorder, request)
+	return recorder.Code == http.StatusSeeOther
 }

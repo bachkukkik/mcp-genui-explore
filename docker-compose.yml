@@ -1,5 +1,8 @@
 # Docker Compose — mcp-genui-explore
 #
+# The app name in this header is a template placeholder: the rename script
+# (scripts/init-template.sh) replaces PROJECT_NAME with your NEW_NAME. The
+# service keys below stay as they are — they name the role, not the project.
 # No `ports:` mapping is tracked (AC-GEN-006): host access is a per-deployment
 # opt-in through the gitignored docker-compose.override.yml.
 services:

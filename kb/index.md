@@ -3,7 +3,7 @@
 > Sectioned catalog with one-line summaries. Maintained by the `llm-wiki` skill —
 > run `/llm-wiki ./kb/` after any `kb/raw/` change. Do not hand-edit.
 > Entries are alphabetical within each section. Archived pages are removed from here.
-> Last updated: 2026-12-10 | Total pages: 17
+> Last updated: 2026-12-12 | Total pages: 20
 
 ## Concepts
 
@@ -11,8 +11,10 @@
 |---------|------|------------|
 | Actions hardening | concepts/actions-hardening.md | high |
 | Agent code-graph search | concepts/agent-code-graph-search.md | high |
+| Design token pipeline | concepts/design-token-pipeline.md | high |
 | GenUI multi-host delivery | concepts/genui-multi-host-delivery.md | high |
 | GitHub merge gates | concepts/github-merge-gates.md | high |
+| htmx-inspired hypermedia fragments | concepts/htmx-inspired-fragments.md | high |
 | Karpathy coding guidelines | concepts/karpathy-coding-guidelines.md | high |
 | MCP authorization server | concepts/mcp-authorization-server.md | high |
 | Output-medium escalation | concepts/output-medium-escalation.md | high |
@@ -29,6 +31,7 @@
 | CodeGraph | entities/codegraph.md | high |
 | PocketBase | entities/pocketbase.md | high |
 | PocketHost | entities/pockethost.md | high |
+| tweakcn | entities/tweakcn.md | high |
 
 ## Comparisons
 
@@ -56,13 +59,15 @@
 | MCP GenUI hosting evidence — PocketHost, PocketBase, Fly, MCP Apps, A2UI | raw/articles/2026-12-10-mcp-genui-hosting-evidence.md | 2026-12-10 |
 | MCP identity evidence — claude.ai, Open WebUI, Slack, MCP authorization spec | raw/articles/2026-12-10-mcp-identity-evidence.md | 2026-12-10 |
 | PocketHost pricing — monthly, annual, lifetime, loyalty bonus instances | raw/articles/2026-12-10-pockethost-pricing.md | 2026-12-10 |
+| htmx UI pattern catalog — Active Search, Click To Edit, full index | raw/htmx-patterns.md | 2026-12-12 |
+| tweakcn theme "Itadori Yuji" — light/dark token export | raw/tweakcn-itadori-yuji.md | 2026-12-12 |
 
 ## Stats
 
-- Concepts: 11
-- Entities: 4
+- Concepts: 13
+- Entities: 5
 - Comparisons: 2
 - Queries: 0
-- Raw sources: 9
+- Raw sources: 11
 - Archived: 0
-- Total: 17
+- Total: 20

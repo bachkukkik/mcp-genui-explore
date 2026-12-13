@@ -1,6 +1,9 @@
 # One image, two builds: the UI bundle (Node) and the Go binary (PocketBase as a
 # library). The final stage is scratch — no shell, no libc, no package manager.
 # syntax=docker/dockerfile:1
+# Image tag (IMAGE_NAME) and binary name (BINARY_NAME) are conventions declared
+# in template.json and applied by scripts/init-template.sh. This file is not in
+# that manifest, so a rename leaves the build below untouched.
 
 FROM node:26-alpine AS ui
 WORKDIR /ui

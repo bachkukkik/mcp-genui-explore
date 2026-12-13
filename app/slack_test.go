@@ -153,6 +153,7 @@ func TestAllowedResponseURL(t *testing.T) {
 		}
 	}
 }
+
 // AC-GEN-064: the /genui grammar makes a new counter card, "link" a new
 // mind-link card and "show <instance>" that card; every rendered button value
 // carries the instance it belongs to.

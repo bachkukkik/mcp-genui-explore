@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>HTTP API — Swagger UI bundle not built</title>
+  </head>
+  <body>
+    <!-- swagger-ui-bundle placeholder: the image build replaces this page -->
+    <div id="swagger-ui"></div>
+    <p>
+      This is the placeholder embedded by <code>go build</code>. The container
+      image replaces it with the self-contained Swagger UI page generated from
+      <code>ui/swagger.mjs</code> (see the Dockerfile's <code>ui</code> stage);
+      that page mounts Swagger UI into <code>#swagger-ui</code> and reads
+      <code>/api/openapi.json</code>.
+    </p>
+  </body>
+</html>

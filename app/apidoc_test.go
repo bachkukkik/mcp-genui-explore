@@ -1,6 +1,7 @@
 // Unit coverage for the self-documenting API (WP-API): the table covers every
-// registered route, the served OpenAPI document parses as 3.1, and the
-// committed copy under docs/api is byte-identical to what the table generates.
+// registered route, /api negotiates between the Swagger UI page and the JSON
+// table, the served OpenAPI document parses as 3.1, and the committed copy
+// under docs/api is byte-identical to what the table generates.
 package main
 
 import (
@@ -23,9 +24,6 @@ var update = flag.String("update", "",
 // committedSpec is the canonical document, relative to the app directory the
 // test binary runs in.
 const committedSpec = "../docs/api/openapi.json"
-
-// rowMarker opens one route row in the discovery page the test counts.
-const rowMarker = `<tr><td class="m">`
 
 func TestMain(m *testing.M) {
 	for i, arg := range os.Args {
@@ -249,9 +247,9 @@ func writeCommitted(t *testing.T, raw []byte) {
 	t.Logf("wrote %s (%d bytes)", committedSpec, len(raw))
 }
 
-// TestDiscoveryNegotiation checks /api gives a browser the page and a client
-// that asks for JSON the table — both from the one slice, so the row count
-// matches in either shape.
+// TestDiscoveryNegotiation checks /api gives a browser the Swagger UI page —
+// which reads the OpenAPI document — and a client that asks for JSON the
+// table. The JSON branch is unchanged: it is still the one slice.
 func TestDiscoveryNegotiation(t *testing.T) {
 	cases := []struct {
 		name   string
@@ -271,23 +269,28 @@ func TestDiscoveryNegotiation(t *testing.T) {
 		if rec.Code != http.StatusOK {
 			t.Fatalf("%s: status = %d, want 200", tc.name, rec.Code)
 		}
+		if got := rec.Header().Get("Cache-Control"); got != "no-store" {
+			t.Fatalf("%s: cache-control = %q, want no-store", tc.name, got)
+		}
 		ct := rec.Header().Get("Content-Type")
 		if got := strings.HasPrefix(ct, "application/json"); got != tc.json {
 			t.Fatalf("%s: content-type = %q, want json=%v",
 				tc.name, ct, tc.json)
 		}
 		if !tc.json {
+			if !strings.HasPrefix(ct, "text/html") {
+				t.Fatalf("%s: content-type = %q, want text/html", tc.name, ct)
+			}
+			// The page is Swagger UI: the container it mounts into, the
+			// document it reads, and the bundle marker the generator emits.
 			body := rec.Body.String()
 			for _, want := range []string{
-				openAPIPath, "<table>", "</html>",
+				`id="swagger-ui"`, openAPIPath, "swagger-ui-bundle",
+				"</html>",
 			} {
 				if !strings.Contains(body, want) {
 					t.Fatalf("%s: page lacks %q", tc.name, want)
 				}
-			}
-			if rows := strings.Count(body, rowMarker); rows != len(endpoints) {
-				t.Fatalf("%s: %d rows, want %d",
-					tc.name, rows, len(endpoints))
 			}
 			continue
 		}

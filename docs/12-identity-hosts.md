@@ -150,6 +150,28 @@ keeps working after the password changes. Neither face echoes, logs or returns
 the value; both answer with `id` and `email` only. The unit case is AC-GEN-054
 and the e2e case AC-GEN-154.
 
+### The `/_` dashboard and env authority
+
+The bootstrap pair is authoritative on every boot. `reconcileBootstrapAdmin`
+(`app/identity_store.go`) re-applies the env password to the bootstrap `users`
+record when the stored one no longer validates, re-asserts `verified`, and
+appends the `admin` role while any other role survives; it then upserts a
+`_superusers` record from the same pair. PocketBase's own dashboard at `/_`
+therefore accepts the deployment's admin credentials, where the live host had
+answered 400 to `POST /api/collections/_superusers/auth-with-password` because
+nothing created that record.
+
+The console reset above is still the path for every account, and for the
+bootstrap account it holds only until the next restart: the env pair wins, so a
+password set through `/admin` or `PUT /api/admin/users/{id}/password` is
+reverted on the next boot, and the durable change is a deployment secret plus a
+restart. A boot that does take over the password rotates that record's token
+key, so the account's live sessions end with it.
+
+Reaching `/_` puts a full database admin UI on the public origin, behind that
+one password. It is enabled deliberately because the operator asked for it; the
+cost and the mitigations are recorded in `docs/17-auth-and-api-surfaces.md`.
+
 ## Verification
 
 ```bash

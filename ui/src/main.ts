@@ -14,6 +14,15 @@ import {renderMarkdown} from '@a2ui/markdown-it';
 import {App, PostMessageTransport} from '@modelcontextprotocol/ext-apps';
 import {renderShell} from './shell';
 import {mountGallery} from './gallery';
+import {
+  batchSurfaceId,
+  foldValues,
+  monotonic,
+  predict,
+  restore,
+  type CardValues,
+  type Prediction,
+} from './optimistic';
 
 const A2UI_MIME = 'application/a2ui+json';
 // Both card kinds have their own surface id; the same bundle draws either.
@@ -180,10 +189,58 @@ function messagesFrom(payload: any): any[] {
   return [];
 }
 
-async function applyMessages(messages: any[]) {
+// What each surface is showing right now, and the last values the server
+// confirmed for it. A click paints its prediction into `shown` before the
+// request leaves, so `confirmed` is the only value a rollback can trust.
+const shown = new Map<string, CardValues>();
+const confirmed = new Map<string, CardValues>();
+// Clicks whose transport has not settled, per surface. While any is in flight,
+// an authoritative value older than what is on screen is not painted.
+const pending = new Map<string, number>();
+// One transport at a time, in click order: a slow first answer can never
+// overwrite the number a later click already showed.
+let actionQueue: Promise<void> = Promise.resolve();
+
+function valuesOf(map: Map<string, CardValues>, surfaceId: string): CardValues {
+  return map.get(surfaceId) ?? {};
+}
+
+function pendingOf(surfaceId: string): number {
+  return pending.get(surfaceId) ?? 0;
+}
+
+/** Add one click to the in-flight count of its surface, or retire one. */
+function track(surfaceId: string, delta: number) {
+  const next = Math.max(0, pendingOf(surfaceId) + delta);
+  if (next === 0) pending.delete(surfaceId);
+  else pending.set(surfaceId, next);
+}
+
+function paintMessages(messages: any[]) {
+  processor.processMessages(messages);
+}
+
+/**
+ * Paint server truth for one payload: remember it as confirmed, then apply
+ * only the part that does not step a value back behind a click still in
+ * flight. The held-back leaves arrive again in the next answer.
+ */
+function applyAuthoritative(messages: any[], fallbackSurface: string) {
   if (messages.length === 0) return;
-  await processor.processMessages(messages);
-  setStatus(`${messages.length} A2UI message(s) applied`);
+  const surfaceId = batchSurfaceId(messages, fallbackSurface);
+  confirmed.set(surfaceId, foldValues(valuesOf(confirmed, surfaceId), messages));
+  const safe = monotonic(messages, valuesOf(shown, surfaceId), pendingOf(surfaceId));
+  if (safe.length > 0) {
+    shown.set(surfaceId, foldValues(valuesOf(shown, surfaceId), safe));
+    paintMessages(safe);
+  }
+  setStatus(safe.length === messages.length
+    ? `${messages.length} A2UI message(s) applied`
+    : `${safe.length} of ${messages.length} A2UI message(s) applied; the rest await a click`);
+}
+
+async function applyMessages(messages: any[]) {
+  applyAuthoritative(messages, surface?.id ?? '');
 }
 
 async function ingest(payload: any) {
@@ -195,52 +252,113 @@ function actionInstance(context: any): string {
   return typeof context?.instance === 'string' && context.instance ? context.instance : instance;
 }
 
-const processor = new MessageProcessor(
-  [basicCatalog],
-  async (action) => {
-    const context = action.context ?? {};
-    const target = actionInstance(context);
+/** Put the last confirmed values back on screen after a refused click. */
+function rollback(prediction: Prediction | null) {
+  if (!prediction) return;
+  const {surfaceId} = prediction;
+  const messages = restore(surfaceId, valuesOf(confirmed, surfaceId), valuesOf(shown, surfaceId));
+  if (messages.length === 0) return;
+  shown.set(surfaceId, foldValues(valuesOf(shown, surfaceId), messages));
+  paintMessages(messages);
+}
+
+/**
+ * One click. The local prediction is painted before the transport is even
+ * looked at, so the number moves on the next frame; the answer then reconciles
+ * through `applyAuthoritative` and cannot repaint an older value.
+ */
+function handleAction(action: any): Promise<void> {
+  const context = action.context ?? {};
+  const surfaceId = typeof action.surfaceId === 'string' && action.surfaceId
+    ? action.surfaceId
+    : surface?.id ?? '';
+  const before = valuesOf(shown, surfaceId);
+  const prediction = predict(before, surfaceId, context);
+  if (prediction) {
+    track(surfaceId, 1);
+    shown.set(surfaceId, prediction.values);
     try {
-      if (app) {
-        const result = await app.callServerTool({name: action.name, arguments: context});
-        if (result?.isError) {
-          setStatusError(errorText(result, 'action failed'));
-          return;
-        }
-        clearStatusError();
-        await ingest(result);
-        return;
-      }
-      if (!target) {
-        setStatusError('this card is not attached to an instance');
-        return;
-      }
-      const res = await fetch(`/api/genui/instances/${encodeURIComponent(target)}/action`, {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: {'content-type': 'application/json'},
-        body: JSON.stringify(context),
-      });
-      if (res.status === 401) {
-        showLogin('Sign-in required.');
-        return;
-      }
-      if (!res.ok) {
-        let body: any;
-        try {
-          body = await res.json();
-        } catch {
-          body = undefined;
-        }
-        setStatusError(errorText(body, `action failed: HTTP ${res.status}`));
+      paintMessages(prediction.messages);
+    } catch (err: any) {
+      track(surfaceId, -1);
+      shown.set(surfaceId, before);
+      setStatusError(`action failed: ${err?.message ?? String(err)}`);
+      return Promise.resolve();
+    }
+  }
+  const settled = actionQueue
+    .then(() => sendAction(action, context, prediction))
+    .catch((err: any) => setStatusError(`action failed: ${err?.message ?? String(err)}`));
+  actionQueue = settled;
+  return settled;
+}
+
+/** The transport half of a click: host `tools/call`, or the standalone POST. */
+async function sendAction(
+  action: any,
+  context: any,
+  prediction: Prediction | null,
+): Promise<void> {
+  const target = actionInstance(context);
+  const surfaceId = prediction?.surfaceId
+    || (typeof action.surfaceId === 'string' ? action.surfaceId : surface?.id ?? '');
+  let counted = prediction !== null;
+  // A click stops being unresolved before its own answer paints, so the
+  // monotonic guard only ever speaks for clicks that are still waiting.
+  const settle = () => {
+    if (!counted) return;
+    counted = false;
+    track(surfaceId, -1);
+  };
+  try {
+    if (app) {
+      const result = await app.callServerTool({name: action.name, arguments: context});
+      settle();
+      if (result?.isError) {
+        rollback(prediction);
+        setStatusError(errorText(result, 'action failed'));
         return;
       }
       clearStatusError();
-      await ingest(await res.json());
-    } catch (err: any) {
-      setStatusError(`action failed: ${err?.message ?? String(err)}`);
+      applyAuthoritative(messagesFrom(result), surfaceId);
+      return;
     }
-  },
+    if (!target) {
+      settle();
+      rollback(prediction);
+      setStatusError('this card is not attached to an instance');
+      return;
+    }
+    const res = await fetch(`/api/genui/instances/${encodeURIComponent(target)}/action`, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: {'content-type': 'application/json'},
+      body: JSON.stringify(context),
+    });
+    settle();
+    if (res.status === 401) {
+      rollback(prediction);
+      showLogin('Sign-in required.');
+      return;
+    }
+    if (!res.ok) {
+      const body = await readJson(res);
+      rollback(prediction);
+      setStatusError(errorText(body, `action failed: HTTP ${res.status}`));
+      return;
+    }
+    clearStatusError();
+    applyAuthoritative(messagesFrom(await readJson(res)), surfaceId);
+  } catch (err: any) {
+    settle();
+    rollback(prediction);
+    setStatusError(`action failed: ${err?.message ?? String(err)}`);
+  }
+}
+
+const processor = new MessageProcessor(
+  [basicCatalog],
+  (action) => handleAction(action),
   {
     version: '1.0',
     errorHandler: (e: any) => {

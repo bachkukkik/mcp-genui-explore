@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "build": "tsc -p tsconfig.json && vite build",
+    "swagger": "node swagger.mjs",
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
@@ -15,6 +16,7 @@
     "lit": "3.3.3"
   },
   "devDependencies": {
+    "swagger-ui-dist": "5.36.0",
     "typescript": "7.0.2",
     "vite": "8.4.2",
     "vite-plugin-singlefile": "2.3.4"

@@ -30,6 +30,7 @@
 | 14 | [Design System](14-design-system.md) | works | 2026-12-12 | `theme/tokens.json`, `scripts/gen-theme.py`, `app/theme/{theme.go,tokens.css}`, `ui/src/{tokens.generated.ts,theme.ts}`, `app/layout.go`, `tests/unit/test_gen_theme.py` | [14-design-system](prd/14-design-system.md) | — |
 | 15 | [Surfaces and CLI](15-surfaces-and-cli.md) | works | 2026-12-12 | `app/cli*.go`, `app/apidoc.go`, `docs/api/openapi.json`, `app/main.go`, `template.json`, `scripts/init-template.sh`, `docs/TEMPLATE.md`, `tests/unit/test_{template_manifest,init_template}.py` | [15-surfaces-and-cli](prd/15-surfaces-and-cli.md) | — |
 | 16 | [htmx Inspirations](16-htmx-inspirations.md) | works | 2026-12-12 | `app/{live.js,admin_live.go,admin_search.go,admin_view.go}`, `app/layout.go`, `kb/raw/htmx-patterns.md`, `app/{layout_test.go,admin_search_test.go}` | [16-htmx-inspirations](prd/16-htmx-inspirations.md) | — |
+| 17 | [Auth and API Surfaces](17-auth-and-api-surfaces.md) | works | 2026-12-13 | `app/{identity_store,identity_test,apidoc,apidoc_test,swaggerui}.go`, `app/swaggerui.html`, `ui/src/{main.ts,optimistic.ts}`, `ui/swagger.mjs`, `ui/package.json`, `Dockerfile`, `docs/api/openapi.json` | [11-role-admin](prd/11-role-admin.md), [15-surfaces-and-cli](prd/15-surfaces-and-cli.md) | — |
 
 **Verdict vocabulary** — copy the net verdict from the doc's own *Verdict*
 section:

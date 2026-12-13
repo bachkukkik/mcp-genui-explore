@@ -1,15 +1,13 @@
-// The binary's own HTTP API (WP-API), generated from one table: a discovery
-// page at /api, the same rows as JSON, and an OpenAPI 3.1 document at
-// /api/openapi.json. The table below is the only source. A route that is
-// registered but absent here is a defect TestTableCoversRoutes catches; a
-// document that has drifted from the table is a defect TestSpecMatchesCommitted
-// catches.
+// The binary's own HTTP API (WP-API), generated from one table: Swagger UI at
+// /api reading the generated document, the same rows as JSON, and an OpenAPI
+// 3.1 document at /api/openapi.json. The table below is the only source. A
+// route that is registered but absent here is a defect TestTableCoversRoutes
+// catches; a document that has drifted from the table is a defect
+// TestSpecMatchesCommitted catches.
 package main
 
 import (
 	"encoding/json"
-	"html"
-	"html/template"
 	"mime"
 	"net/http"
 	"strconv"
@@ -57,8 +55,9 @@ type endpoint struct {
 	Group   string `json:"group"`
 }
 
-// groupOrder is the page's section order. The table is authored in the same
-// order, so the JSON reads grouped too and no sort is needed.
+// groupOrder lists the group names the table may use, in the order the groups
+// were introduced. Group is not part of the OpenAPI document, so this is the
+// vocabulary TestTableCoversRoutes validates against.
 var groupOrder = []string{groupGenUI, groupAdmin, groupAuth, groupOps}
 
 // endpoints is the source of truth for both faces. Adding a route to main.go,
@@ -147,7 +146,7 @@ var endpoints = []endpoint{
 	{"GET", "/health", authPublic,
 		"Liveness probe; ?verbose=1 adds the resident set", groupOps},
 	{"GET", "/api", authPublic,
-		"This discovery page, HTML or JSON by Accept", groupOps},
+		"Swagger UI over /api/openapi.json; JSON rows on Accept", groupOps},
 	{"GET", "/api/openapi.json", authPublic,
 		"OpenAPI 3.1 document for every route", groupOps},
 }
@@ -159,8 +158,9 @@ func RegisterAPIDoc(se *core.ServeEvent) {
 	se.Router.GET(openAPIPath, serve(apiOpenAPI))
 }
 
-// apiDiscovery answers /api: JSON when the Accept header prefers it, the
-// grouped table otherwise. Both come from the same slice.
+// apiDiscovery answers /api: JSON when the Accept header prefers it, Swagger UI
+// otherwise. Both faces come from the same slice — the page reads the document
+// apiOpenAPI already serves, so neither can drift from the table.
 func apiDiscovery(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	if prefersJSON(r.Header.Get("Accept")) {
@@ -175,11 +175,9 @@ func apiDiscovery(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write(append(raw, '\n'))
 		return
 	}
-	renderLayout(w, http.StatusOK, pageData{
-		Title:   "HTTP API",
-		Nav:     "api",
-		Content: template.HTML(discoveryPage()),
-	})
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(swaggerUIPage())
 }
 
 // apiOpenAPI answers /api/openapi.json with the generated document.
@@ -225,40 +223,6 @@ func prefersJSON(accept string) bool {
 		}
 	}
 	return jsonQ >= 0 && jsonQ > htmlQ
-}
-
-// discoveryPage renders the table, grouped, as markup; the shared page
-// frame wraps it. Every value is escaped below.
-func discoveryPage() string {
-	var b strings.Builder
-	b.WriteString("<h1>HTTP API</h1>\n")
-	b.WriteString("<p>")
-	b.WriteString(strconv.Itoa(len(endpoints)))
-	b.WriteString(" routes. The same table as ")
-	b.WriteString("<a href=\"" + openAPIPath + "\">OpenAPI 3.1</a>")
-	b.WriteString(", or JSON here with ")
-	b.WriteString("<code>Accept: application/json</code>.</p>\n")
-	for _, group := range groupOrder {
-		b.WriteString("<h2>" + html.EscapeString(group) + "</h2>\n")
-		b.WriteString("<table>\n<tr><th>Method</th><th>Path</th>")
-		b.WriteString("<th>Auth</th><th>Summary</th></tr>\n")
-		for _, e := range endpoints {
-			if e.Group != group {
-				continue
-			}
-			b.WriteString("<tr><td class=\"m\">")
-			b.WriteString(html.EscapeString(e.Method))
-			b.WriteString("</td><td class=\"p\">")
-			b.WriteString(html.EscapeString(e.Path))
-			b.WriteString("</td><td>")
-			b.WriteString(html.EscapeString(e.Auth))
-			b.WriteString("</td><td>")
-			b.WriteString(html.EscapeString(e.Summary))
-			b.WriteString("</td></tr>\n")
-		}
-		b.WriteString("</table>\n")
-	}
-	return b.String()
 }
 
 // openAPIDocument builds the 3.1 document from the table as plain maps.

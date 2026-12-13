@@ -13,6 +13,10 @@ COPY ui/package.json ./
 RUN npm install --include=dev --no-audit --no-fund
 COPY ui/ ./
 RUN npm run build
+# The Swagger UI page /api serves: swagger-ui-dist's stylesheet and bundle
+# folded into one HTML file under dist/ (nothing generated is committed). The
+# Go build stage copies it over the tracked placeholder in app/.
+RUN npm run swagger
 
 FROM golang:1.27-alpine AS build
 # Outbound TLS needs a trust store. The final stage is scratch and ships none,
@@ -22,9 +26,10 @@ WORKDIR /src
 COPY app/go.mod app/go.sum ./
 RUN go mod download
 COPY app/ ./
-# go:embed picks this up; the tracked placeholder in app/web/ is only for
+# go:embed picks these up; the tracked placeholders in app/ are only for
 # `go build` runs outside this file.
 COPY --from=ui /ui/dist/index.html ./web/index.html
+COPY --from=ui /ui/dist/swagger.html ./swaggerui.html
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/genui .
 # Directories the scratch stage cannot create: PB's data dir and a
 # world-writable /tmp (SQLite temp files), copied with ownership intact.

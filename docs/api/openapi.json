@@ -240,7 +240,7 @@
           }
         },
         "security": [],
-        "summary": "This discovery page, HTML or JSON by Accept"
+        "summary": "Swagger UI over /api/openapi.json; JSON rows on Accept"
       }
     },
     "/api/admin/users": {

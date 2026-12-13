@@ -16,7 +16,12 @@ privilege escalation, but it also closes *administration*. The build has
 exactly two ways to create a user or grant a role:
 
 1. `GENUI_BOOTSTRAP_ADMIN_EMAIL` / `GENUI_BOOTSTRAP_ADMIN_PASSWORD`, which
-   seeds one admin and then does nothing.
+   reconcile that account on every boot: the env password is re-applied when
+   the stored one no longer validates, `verified` and the `admin` role are
+   re-asserted while other roles survive, and a `_superusers` record is
+   upserted from the same pair so PocketBase's own `/_` dashboard accepts it.
+   The env pair wins, so an in-app password change reverts on the next
+   restart.
 2. The superuser CLI (`genui superuser upsert`) plus a superuser REST PATCH.
 
 A deployment with no shell — the Dokploy target this project is built for —
@@ -87,8 +92,9 @@ host can. All three are thin adapters over the same store calls.
   server-side `app.Save`; no collection rule is loosened and no MCP tool
   exists, so a model cannot set a credential.
 - Setting an admin's own password is allowed on purpose: it is the recovery
-  path when the bootstrap password is lost and the host — a `scratch` image
-  with no shell — offers no command to run.
+  path on a host that offers no command to run — a `scratch` image with no
+  shell. For the bootstrap account it is a stopgap, because the env pair is
+  re-applied on the next restart; the durable change is a deployment secret.
 - One rule governs sessions: **you keep the session you are using, and anyone
   else whose password you reset is signed out.** PocketBase rotates a user's
   auth token key on every password change, and that rotation invalidates every

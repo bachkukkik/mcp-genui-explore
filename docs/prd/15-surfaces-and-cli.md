@@ -59,12 +59,14 @@ the rest.
 
 ### 3. The API is documented by the binary
 
-`GET /api` is a discovery page: every endpoint with method, path, auth
-requirement and a one-line purpose, rendered as HTML or as JSON by
-content negotiation. `GET /api/openapi.json` serves an OpenAPI 3.1
-document. Both are generated from one Go table, so the page and the spec
-cannot disagree. A test-time dump writes `docs/api/openapi.json`, and CI
-fails if the committed file differs from what the table produces.
+`GET /api` serves a self-contained Swagger UI page that reads the OpenAPI
+document, so every endpoint is browsable with its method, path, auth
+requirement and one-line purpose. A client that sends
+`Accept: application/json` gets the same rows as JSON instead.
+`GET /api/openapi.json` serves an OpenAPI 3.1 document. All of it is
+generated from one Go table, so the page and the spec cannot disagree. A
+test-time dump writes `docs/api/openapi.json`, and CI fails if the
+committed file differs from what the table produces.
 
 ### 4. The repo is a template
 
@@ -132,3 +134,4 @@ against a live binary in the e2e tier.
 | Version | Date | Change |
 |---------|------|--------|
 | 0.1.0 | 2026-12-12 | Initial: CLI contract, test CLI, API discovery, template manifest. |
+| 0.1.1 | 2026-12-13 | `/api` serves Swagger UI over the OpenAPI document; JSON rows stay on `Accept: application/json`. |

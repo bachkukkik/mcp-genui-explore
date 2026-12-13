@@ -57,8 +57,8 @@ render from that table:
 
 | Route | Output |
 |-------|--------|
-| `GET /api` | HTML table, or JSON on `Accept: application/json` |
-| `GET /api/openapi.json` | OpenAPI 3.1, 16413 bytes |
+| `GET /api` | Swagger UI page reading the OpenAPI document, or JSON on `Accept: application/json` |
+| `GET /api/openapi.json` | OpenAPI 3.1, 16424 bytes |
 
 A test-time dump writes `docs/api/openapi.json`, and a drift test fails
 when the committed file differs from what the table produces.
@@ -92,7 +92,7 @@ Live probes, with the server on `127.0.0.1:18111`:
 ```bash
 curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:18111/health    # 200
 curl -s -o /dev/null -w '%{http_code} %{size_download}\n' \
-  http://127.0.0.1:18111/api/openapi.json                                # 200 16413
+  http://127.0.0.1:18111/api/openapi.json                                # 200 16424
 GENUI_HEALTH_URL=http://127.0.0.1:18111/health /tmp/genui healthcheck
 echo "exit=$?"                                                           # 0
 /tmp/genui doctor --json --base-url http://127.0.0.1:18111               # ok true
@@ -107,8 +107,8 @@ echo "exit=$?"                                                           # 0
 - A bare `genui --http=... --dir=...` still starts the server through the
   argv shim, and `superuser upsert` still runs, which is what the
   integration tier depends on.
-- `GET /api` negotiates: JSON on the accept header, an HTML table in the
-  app frame otherwise.
+- `GET /api` negotiates: JSON on the accept header, the Swagger UI page
+  otherwise.
 - The OpenAPI document validates against the redocly linter with zero
   errors, and the drift gate fires when the committed file is edited.
 - The rename script reports 25 files and 44 replacements in a dry run and

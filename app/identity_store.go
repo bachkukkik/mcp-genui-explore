@@ -41,11 +41,15 @@ var (
 // a copy with the txApp so every read and write in it shares a snapshot.
 type identityStore struct {
 	app core.App
+	// catalogue is the gated apps rows keyed by slug, loaded once after
+	// seedApps. Nothing writes that collection at runtime, so the map is
+	// read-only after boot and concurrent readers need no lock.
+	catalogue map[string]appInfo
 }
 
 // newIdentityStore creates or verifies every collection, seeds the gated app
-// catalogue, then reconciles the bootstrap admin when the two env names are
-// set.
+// catalogue and loads it, then reconciles the bootstrap admin when the two
+// env names are set.
 func newIdentityStore(app core.App) (*identityStore, error) {
 	if err := ensureRolesField(app); err != nil {
 		return nil, err
@@ -121,6 +125,9 @@ func newIdentityStore(app core.App) (*identityStore, error) {
 
 	store := &identityStore{app: app}
 	if err := store.seedApps(); err != nil {
+		return nil, err
+	}
+	if err := store.loadCatalogue(); err != nil {
 		return nil, err
 	}
 	if err := store.reconcileBootstrapAdmin(); err != nil {
@@ -205,6 +212,22 @@ func (s *identityStore) seedApps() error {
 		if err := s.app.Save(record); err != nil {
 			return fmt.Errorf("seed app %s: %w", app.Slug, err)
 		}
+	}
+	return nil
+}
+
+// loadCatalogue reads the seeded rows into memory once, after seedApps. That
+// collection has no runtime writer, so every authorize call after boot skips
+// a query and the map stays immutable; a role edited in the console therefore
+// takes effect on the next boot, not mid-flight.
+func (s *identityStore) loadCatalogue() error {
+	records, err := s.app.FindAllRecords(appsCollection)
+	if err != nil {
+		return fmt.Errorf("load app catalogue: %w", err)
+	}
+	s.catalogue = make(map[string]appInfo, len(records))
+	for _, record := range records {
+		s.catalogue[record.GetString("slug")] = appFromRecord(record)
 	}
 	return nil
 }
@@ -359,18 +382,14 @@ func (s *identityStore) userFromToken(raw string) (*user, error) {
 	return userFromRecord(record), nil
 }
 
-// authorize loads the catalogue row and decides. Unknown app, unknown action
-// and a missing role all deny.
+// authorize decides from the boot catalogue, with no query. Unknown app,
+// unknown action and a missing role all deny, exactly as a failed lookup did.
 func (s *identityStore) authorize(u *user, app, action string) (bool, Role) {
-	if u == nil || u.ID == "" {
+	info, ok := s.catalogue[app]
+	if !ok {
 		return false, ""
 	}
-	record, err := s.app.FindFirstRecordByFilter(appsCollection,
-		"slug={:slug}", dbx.Params{"slug": app})
-	if err != nil {
-		return false, ""
-	}
-	return decide(u, appFromRecord(record), action)
+	return decide(u, info, action)
 }
 
 func appFromRecord(record *core.Record) appInfo {
@@ -491,7 +510,7 @@ func (s *identityStore) createCode(code authCode) (string, error) {
 func (s *identityStore) redeemCode(raw string, now time.Time, verify func(*authCode) error) (*tokenPair, error) {
 	var pair *tokenPair
 	err := s.app.RunInTransaction(func(tx core.App) error {
-		store := &identityStore{app: tx}
+		store := &identityStore{app: tx, catalogue: s.catalogue}
 		record, err := tx.FindFirstRecordByFilter(codesCollection,
 			"code_sha256={:hash} && used_at=''", dbx.Params{"hash": tokenHash(raw)})
 		if err != nil {

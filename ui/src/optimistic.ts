@@ -1,12 +1,13 @@
 // The arithmetic behind a snappy card: what the surface data values are now,
-// what a click is about to make them, and which authoritative patch is still
-// safe to paint. Nothing here touches the DOM, the A2UI processor or the
-// network, so `main.ts` stays the only place that paints and the ordering
-// rules below can be exercised straight from node.
+// what a click is about to make them, how a burst of clicks becomes one call,
+// and which authoritative patch is still safe to paint. Nothing here touches
+// the DOM, the A2UI processor or the network, so `main.ts` stays the only place
+// that paints and every rule below can be exercised straight from node.
 //
 // The only format written here is the one the server sends: an A2UI v1.0
 // `updateDataModel` patch per leaf, exactly as `genui.CountUpdate` and
-// `genui.MindlinkUpdate` build it.
+// `genui.MindlinkUpdate` build it. `messagesFrom` is the reading half: it
+// knows every envelope those messages have arrived in.
 
 /** The leaves both card kinds bind: a counter has one, a mind-link two. */
 export interface CardValues {
@@ -75,6 +76,10 @@ export function foldValues(values: CardValues, messages: readonly any[]): CardVa
   return next;
 }
 
+/** The most one call may ask for: `step`'s `maximum` in the tool schema, and
+ *  the bound `genui.CountFromContext` clamps to. */
+export const MAX_STEP = 100;
+
 /**
  * The step a click asks for, clamped exactly as `genui.CountFromContext`
  * clamps it: 1..100, and a step that is absent, unparseable or below one
@@ -85,8 +90,43 @@ function stepOf(context: Record<string, unknown>): number {
   const parsed = typeof raw === 'number' ? raw : Number(String(raw));
   if (!Number.isInteger(parsed)) return 1;
   if (parsed < 1) return 1;
-  if (parsed > 100) return 100;
+  if (parsed > MAX_STEP) return MAX_STEP;
   return parsed;
+}
+
+/**
+ * The step a click adds to a coalescing window, or 0 for an action that may
+ * never be coalesced. Only `increment` carries a step: a `bump` sets both
+ * halves to one past their max, so two bumps are not one bump of two and each
+ * keeps its own call.
+ */
+export function coalesceStep(context: Record<string, unknown>): number {
+  return context?.op === 'increment' ? stepOf(context) : 0;
+}
+
+/** One more click's step added to a window, clamped as `predict` clamps it. */
+export function addStep(total: number, context: Record<string, unknown>): number {
+  return total + coalesceStep(context);
+}
+
+/** The step one call may carry, and the steps left over for the next one. */
+export interface Batch {
+  step: number;
+  rest: number;
+}
+
+/**
+ * Split a window's accumulated steps into the largest step one call may carry
+ * and the remainder, which opens the next window. The server clamps `step` to
+ * 1..100, so asking for more would be truncated into a call that moves the
+ * count less than the clicks asked for; `step: 0` means there is nothing to
+ * send.
+ */
+export function takeBatch(total: number): Batch {
+  const steps = Math.floor(total);
+  if (!(steps > 0)) return {step: 0, rest: 0};
+  const step = Math.min(steps, MAX_STEP);
+  return {step, rest: steps - step};
 }
 
 /**
@@ -168,6 +208,77 @@ export function restore(surfaceId: string, truth: CardValues, shown: CardValues)
     messages.push(patch(surfaceId, `/${key}`, value));
   }
   return messages;
+}
+
+/** The MIME type an A2UI resource item inside a CallToolResult carries. */
+export const A2UI_MIME = 'application/a2ui+json';
+
+// claude.ai flattens an EmbeddedResource into a text item: the payload arrives
+// as "[Resource from <server> at <uri>] <json>" with the resource item removed.
+const RESOURCE_PREFIX = /^\[Resource from .*? at a2ui:\/\/[^\]\s]*\]\s*/;
+
+/** A JSON array out of a text field, or [] for anything else. */
+export function parseJsonArray(text: unknown): any[] {
+  if (typeof text !== 'string') return [];
+  try {
+    const parsed = JSON.parse(text);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function looksLikeA2UI(messages: any[]): boolean {
+  return (
+    messages.length > 0 &&
+    messages.every((message) => message && typeof message === 'object' && 'version' in message)
+  );
+}
+
+/** Pull A2UI messages out of a CallToolResult or our HTTP envelope. */
+export function messagesFrom(payload: any): any[] {
+  if (!payload) return [];
+  if (Array.isArray(payload)) return payload;
+  if (Array.isArray(payload.a2ui)) return payload.a2ui;
+  if (Array.isArray(payload.messages)) return payload.messages;
+  // structuredContent is the only shape claude.ai forwards unflattened.
+  if (Array.isArray(payload.structuredContent?.a2ui)) {
+    return payload.structuredContent.a2ui;
+  }
+  // An intact resource item: Open WebUI forwards it as-is.
+  for (const item of payload.content ?? []) {
+    if (item?.type === 'resource' && item?.resource?.mimeType === A2UI_MIME) {
+      const messages = parseJsonArray(item.resource.text);
+      if (messages.length > 0) return messages;
+    }
+  }
+  // The flattened text item: strip the host's prefix, then parse.
+  for (const item of payload.content ?? []) {
+    if (item?.type !== 'text' || typeof item.text !== 'string') continue;
+    const messages = parseJsonArray(item.text.replace(RESOURCE_PREFIX, ''));
+    if (looksLikeA2UI(messages)) return messages;
+  }
+  return [];
+}
+
+/** First text item of a CallToolResult, or a JSON error body, as one line. */
+export function errorText(payload: any, fallback: string): string {
+  for (const item of payload?.content ?? []) {
+    if (item?.type === 'text' && typeof item.text === 'string' && item.text.trim()) {
+      return item.text.trim();
+    }
+  }
+  if (typeof payload?.error === 'string' && payload.error.trim()) {
+    let text = payload.error.trim();
+    if (typeof payload.app === 'string' && typeof payload.action === 'string') {
+      text += `: ${payload.app}.${payload.action}`;
+    }
+    if (typeof payload.required_role === 'string' && payload.required_role) {
+      text += ` needs role ${payload.required_role}`;
+    }
+    return text;
+  }
+  return fallback;
 }
 
 /** The surface a whole payload targets: its first message that names one. */

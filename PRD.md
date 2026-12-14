@@ -1,7 +1,7 @@
 # mcp-genui-explore — Product Requirements Document
 
-> Version: 0.6.1
-> Date: 2026-12-12
+> Version: 0.7.1
+> Date: 2026-12-14
 > Status: **Draft** — exploration charter, not a shipping contract
 > Knowledge Base: `kb/`
 
@@ -47,6 +47,7 @@ Three sources feed this PRD set. When they conflict, this doctrine resolves:
 | 14 | Design System | [docs/prd/14-design-system.md](docs/prd/14-design-system.md) | Draft |
 | 15 | Surfaces & CLI | [docs/prd/15-surfaces-and-cli.md](docs/prd/15-surfaces-and-cli.md) | Draft |
 | 16 | htmx Inspirations | [docs/prd/16-htmx-inspirations.md](docs/prd/16-htmx-inspirations.md) | Draft |
+| 18 | Request Economy | [docs/prd/18-request-economy.md](docs/prd/18-request-economy.md) | Draft |
 
 ## Verification Policy
 
@@ -88,3 +89,4 @@ encodes the tier, per the table above.
 | 0.6.0 | 2026-12-12 | Per-card instances replace the single shared counter: each shown card keeps its own state, a card can attach to an existing instance, a mind-link card moves both halves in one update, and the own web page follows its card over a live stream (PRD 02 AC-GEN-060..064, 160..166; docs/13). |
 | 0.6.1 | 2026-12-12 | Admin console and API can set a user password (PRD 11 AC-GEN-054, 154): setting another user's password signs that user out; an admin keeps their own session unless they ask to sign out. |
 | 0.7.0 | 2026-12-12 | Doctrine showcase: PRD 14 (one design system, adaptive light and dark, generated from a single token source), PRD 15 (CLI, API discovery and template as first-class surfaces), PRD 16 (htmx patterns recorded as inspiration, two adopted). |
+| 0.7.1 | 2026-12-14 | PRD 18 (request economy): local-vs-shared action policy, a 150 ms coalescing window capped at 100 steps, `bump` excluded, and the gated-app catalogue loaded once at boot. |

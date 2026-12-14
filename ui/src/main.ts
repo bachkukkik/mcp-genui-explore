@@ -15,16 +15,21 @@ import {App, PostMessageTransport} from '@modelcontextprotocol/ext-apps';
 import {renderShell} from './shell';
 import {mountGallery} from './gallery';
 import {
+  addStep,
   batchSurfaceId,
+  coalesceStep,
+  errorText,
   foldValues,
+  messagesFrom,
   monotonic,
+  parseJsonArray,
   predict,
   restore,
+  takeBatch,
   type CardValues,
   type Prediction,
 } from './optimistic';
 
-const A2UI_MIME = 'application/a2ui+json';
 // Both card kinds have their own surface id; the same bundle draws either.
 const SURFACE_IDS = new Set(['genui_card', 'genui_mindlink']);
 const HANDSHAKE_TIMEOUT_MS = 3000;
@@ -107,26 +112,6 @@ function forget(key: string) {
   }
 }
 
-/** First text item of a CallToolResult, or a JSON error body, as one line. */
-function errorText(payload: any, fallback: string): string {
-  for (const item of payload?.content ?? []) {
-    if (item?.type === 'text' && typeof item.text === 'string' && item.text.trim()) {
-      return item.text.trim();
-    }
-  }
-  if (typeof payload?.error === 'string' && payload.error.trim()) {
-    let text = payload.error.trim();
-    if (typeof payload.app === 'string' && typeof payload.action === 'string') {
-      text += `: ${payload.app}.${payload.action}`;
-    }
-    if (typeof payload.required_role === 'string' && payload.required_role) {
-      text += ` needs role ${payload.required_role}`;
-    }
-    return text;
-  }
-  return fallback;
-}
-
 // No token in this mode: the browser holds the PocketBase session in an
 // HttpOnly cookie, so a same-origin fetch carries it. A 401 means the cookie
 // is absent or expired, and the only useful control is /login.
@@ -142,64 +127,34 @@ function paint() {
   render(html`<a2ui-surface .surface=${surface}></a2ui-surface>`, root);
 }
 
-// claude.ai flattens an EmbeddedResource into a text item: the payload arrives
-// as "[Resource from <server> at <uri>] <json>" with the resource item removed.
-const RESOURCE_PREFIX = /^\[Resource from .*? at a2ui:\/\/[^\]\s]*\]\s*/;
-
-function parseJsonArray(text: unknown): any[] {
-  if (typeof text !== 'string') return [];
-  try {
-    const parsed = JSON.parse(text);
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
-}
-
-function looksLikeA2UI(messages: any[]): boolean {
-  return (
-    messages.length > 0 &&
-    messages.every((message) => message && typeof message === 'object' && 'version' in message)
-  );
-}
-
-/** Pull A2UI messages out of a CallToolResult or our HTTP envelope. */
-function messagesFrom(payload: any): any[] {
-  if (!payload) return [];
-  if (Array.isArray(payload)) return payload;
-  if (Array.isArray(payload.a2ui)) return payload.a2ui;
-  if (Array.isArray(payload.messages)) return payload.messages;
-  // structuredContent is the only shape claude.ai forwards unflattened.
-  if (Array.isArray(payload.structuredContent?.a2ui)) {
-    return payload.structuredContent.a2ui;
-  }
-  // An intact resource item: Open WebUI forwards it as-is.
-  for (const item of payload.content ?? []) {
-    if (item?.type === 'resource' && item?.resource?.mimeType === A2UI_MIME) {
-      const messages = parseJsonArray(item.resource.text);
-      if (messages.length > 0) return messages;
-    }
-  }
-  // The flattened text item: strip the host's prefix, then parse.
-  for (const item of payload.content ?? []) {
-    if (item?.type !== 'text' || typeof item.text !== 'string') continue;
-    const messages = parseJsonArray(item.text.replace(RESOURCE_PREFIX, ''));
-    if (looksLikeA2UI(messages)) return messages;
-  }
-  return [];
-}
-
 // What each surface is showing right now, and the last values the server
 // confirmed for it. A click paints its prediction into `shown` before the
 // request leaves, so `confirmed` is the only value a rollback can trust.
 const shown = new Map<string, CardValues>();
 const confirmed = new Map<string, CardValues>();
-// Clicks whose transport has not settled, per surface. While any is in flight,
-// an authoritative value older than what is on screen is not painted.
+// Open windows and in-flight calls that have not settled, per surface: one
+// unit per window, never per click. While any is unresolved, an authoritative
+// value older than what is on screen is not painted.
 const pending = new Map<string, number>();
 // One transport at a time, in click order: a slow first answer can never
 // overwrite the number a later click already showed.
 let actionQueue: Promise<void> = Promise.resolve();
+
+// How long a counter click waits for its neighbours before one call carries
+// the burst: long enough to absorb a double-click, short enough that a burst
+// of taps is still one intention.
+const WINDOW_MS = 150;
+
+// The step window open on one instance: the steps accumulated since its first
+// click, the click shape that opened it, and the timer that will close it.
+interface StepWindow {
+  surfaceId: string;
+  name: string;
+  context: any;
+  steps: number;
+  timer: ReturnType<typeof setTimeout>;
+}
+const windows = new Map<string, StepWindow>();
 
 function valuesOf(map: Map<string, CardValues>, surfaceId: string): CardValues {
   return map.get(surfaceId) ?? {};
@@ -252,8 +207,11 @@ function actionInstance(context: any): string {
   return typeof context?.instance === 'string' && context.instance ? context.instance : instance;
 }
 
-/** Put the last confirmed values back on screen after a refused click. */
-function rollback(prediction: Prediction | null) {
+/** Put the last confirmed values back on screen after a refused click. A
+ *  refused batch also drops its instance's unsent steps: those clicks were
+ *  refused and must not be resent. */
+function rollback(prediction: Prediction | null, target: string) {
+  dropWindow(target);
   if (!prediction) return;
   const {surfaceId} = prediction;
   const messages = restore(surfaceId, valuesOf(confirmed, surfaceId), valuesOf(shown, surfaceId));
@@ -275,22 +233,79 @@ function handleAction(action: any): Promise<void> {
   const before = valuesOf(shown, surfaceId);
   const prediction = predict(before, surfaceId, context);
   if (prediction) {
-    track(surfaceId, 1);
     shown.set(surfaceId, prediction.values);
     try {
       paintMessages(prediction.messages);
     } catch (err: any) {
-      track(surfaceId, -1);
       shown.set(surfaceId, before);
       setStatusError(`action failed: ${err?.message ?? String(err)}`);
       return Promise.resolve();
     }
   }
+  // A counter click is one step of a burst: it waits for the window that will
+  // carry the whole burst. Everything else — a bump, an op the local model
+  // cannot predict — keeps its own call, in click order.
+  if (prediction && coalesceStep(context) > 0) {
+    return hold(action, context, surfaceId);
+  }
+  if (prediction) track(surfaceId, 1);
   const settled = actionQueue
     .then(() => sendAction(action, context, prediction))
     .catch((err: any) => setStatusError(`action failed: ${err?.message ?? String(err)}`));
   actionQueue = settled;
   return settled;
+}
+
+/** Hold a click for its instance's window: painted now, sent with the rest. */
+function hold(action: any, context: any, surfaceId: string): Promise<void> {
+  const target = actionInstance(context);
+  const open = windows.get(target);
+  if (open) {
+    open.steps = addStep(open.steps, context);
+    return Promise.resolve();
+  }
+  const steps = addStep(0, context);
+  openWindow(target, {surfaceId, name: action.name, context, steps});
+  return Promise.resolve();
+}
+
+/** Arm a window: it closes WINDOW_MS after it opened, however many clicks. */
+function openWindow(target: string, win: Omit<StepWindow, 'timer'>) {
+  track(win.surfaceId, 1);
+  const timer = setTimeout(() => flushWindow(target), WINDOW_MS);
+  windows.set(target, {...win, timer});
+}
+
+/** Forget an instance's unsent steps: a refused batch is never resent. */
+function dropWindow(target: string) {
+  const win = windows.get(target);
+  if (!win) return;
+  clearTimeout(win.timer);
+  windows.delete(target);
+  track(win.surfaceId, -1);
+}
+
+/**
+ * Close one instance's window: one call carries every click it accumulated. A
+ * total above the schema maximum sends that maximum and opens the next window
+ * with the remainder, because a second call now would defeat the coalescing.
+ */
+function flushWindow(target: string): void {
+  const win = windows.get(target);
+  if (!win) return;
+  windows.delete(target);
+  const {step, rest} = takeBatch(win.steps);
+  if (rest > 0) openWindow(target, {...win, steps: rest});
+  const context = {...win.context, instance: target, step};
+  // A batch stands for every click in its window, so it is one unresolved
+  // click: an empty prediction only names the surface a refusal restores.
+  const waiting = {surfaceId: win.surfaceId, messages: [], values: {}};
+  actionQueue = actionQueue
+    .then(() => sendAction({name: win.name}, context, waiting))
+    .catch((err: any) => {
+      dropWindow(target);
+      setStatusError(`action failed: ${err?.message ?? String(err)}`);
+    });
 }
 
 /** The transport half of a click: host `tools/call`, or the standalone POST. */
@@ -303,8 +318,8 @@ async function sendAction(
   const surfaceId = prediction?.surfaceId
     || (typeof action.surfaceId === 'string' ? action.surfaceId : surface?.id ?? '');
   let counted = prediction !== null;
-  // A click stops being unresolved before its own answer paints, so the
-  // monotonic guard only ever speaks for clicks that are still waiting.
+  // The window or click stops being unresolved before its own answer paints,
+  // so the monotonic guard only speaks for what is still waiting.
   const settle = () => {
     if (!counted) return;
     counted = false;
@@ -315,7 +330,7 @@ async function sendAction(
       const result = await app.callServerTool({name: action.name, arguments: context});
       settle();
       if (result?.isError) {
-        rollback(prediction);
+        rollback(prediction, target);
         setStatusError(errorText(result, 'action failed'));
         return;
       }
@@ -325,7 +340,7 @@ async function sendAction(
     }
     if (!target) {
       settle();
-      rollback(prediction);
+      rollback(prediction, target);
       setStatusError('this card is not attached to an instance');
       return;
     }
@@ -337,13 +352,13 @@ async function sendAction(
     });
     settle();
     if (res.status === 401) {
-      rollback(prediction);
+      rollback(prediction, target);
       showLogin('Sign-in required.');
       return;
     }
     if (!res.ok) {
       const body = await readJson(res);
-      rollback(prediction);
+      rollback(prediction, target);
       setStatusError(errorText(body, `action failed: HTTP ${res.status}`));
       return;
     }
@@ -351,7 +366,7 @@ async function sendAction(
     applyAuthoritative(messagesFrom(await readJson(res)), surfaceId);
   } catch (err: any) {
     settle();
-    rollback(prediction);
+    rollback(prediction, target);
     setStatusError(`action failed: ${err?.message ?? String(err)}`);
   }
 }

@@ -15,7 +15,8 @@ import (
 // Unit coverage for the decision and the binding store (PRD 08,
 // AC-GEN-036..039), against the real PocketBase collections.
 
-// AC-GEN-036: the whole authorize matrix, fail closed.
+// AC-GEN-036: the whole authorize matrix, fail closed. The rows come from the
+// catalogue loaded once at boot, so this is the table the cache must return.
 func TestAuthorizeMatrix(t *testing.T) {
 	t.Log("AC-GEN-036: authorize allows/denies every case, fail closed")
 	store, _ := testIdentity(t)
@@ -32,14 +33,26 @@ func TestAuthorizeMatrix(t *testing.T) {
 		allow    bool
 		required Role
 	}{
+		// viewer/operator/admin x view/act for the two gated cards.
 		{"viewer views counter", viewer, appCounter, actionView, true, roleViewer},
 		{"viewer acts on counter", viewer, appCounter, actionAct, false, roleOperator},
 		{"operator views counter", operator, appCounter, actionView, true, roleViewer},
-		{"operator acts on counter", operator, appCounter, actionAct, true, roleOperator},
+		{"operator acts counter", operator, appCounter, actionAct, true, roleOperator},
+		{"admin views counter", admin, appCounter, actionView, true, roleViewer},
 		{"admin acts on counter", admin, appCounter, actionAct, true, roleOperator},
+		{"viewer views mindlink", viewer, appMindlink, actionView, true, roleViewer},
+		{"viewer acts mindlink", viewer, appMindlink, actionAct, false, roleOperator},
+		{"operator views mindlink", operator, appMindlink, actionView, true, roleViewer},
+		{"operator acts mindlink", operator, appMindlink, actionAct, true, roleOperator},
+		{"admin acts on mindlink", admin, appMindlink, actionAct, true, roleOperator},
+		// The admin-only app answers to admin alone, for both actions.
 		{"admin views ops", admin, appOps, actionView, true, roleAdmin},
+		{"admin acts on ops", admin, appOps, actionAct, true, roleAdmin},
+		{"operator views ops", operator, appOps, actionView, false, roleAdmin},
+		{"operator acts on ops", operator, appOps, actionAct, false, roleAdmin},
 		{"viewer views ops", viewer, appOps, actionView, false, roleAdmin},
 		{"viewer acts on ops", viewer, appOps, actionAct, false, roleAdmin},
+		// Fail closed: nothing cached, nothing known, nothing held.
 		{"unknown app", admin, "nope", actionView, false, ""},
 		{"unknown action", admin, appCounter, "delete", false, ""},
 		{"user with no role", noRoles, appCounter, actionView, false, roleViewer},
@@ -54,6 +67,56 @@ func TestAuthorizeMatrix(t *testing.T) {
 			t.Errorf("%s: required = %q, want %q",
 				tc.name, required, tc.required)
 		}
+	}
+
+	// The catalogue booted with exactly the seeded slugs, so the matrix above
+	// ran against real rows rather than an empty map.
+	for _, slug := range []string{appCounter, appMindlink, appOps} {
+		if _, ok := store.catalogue[slug]; !ok {
+			t.Errorf("%s is missing from the boot catalogue", slug)
+		}
+	}
+	// A store with no app at all still decides, which is the query the cache
+	// removes: a lookup here would panic on the nil core.App.
+	cached := &identityStore{catalogue: store.catalogue}
+	if allow, required := cached.authorize(operator, appCounter, actionAct); !allow ||
+		required != roleOperator {
+		t.Fatalf("catalogue-only store: %v %q", allow, required)
+	}
+}
+
+// AC-GEN-036: the catalogue is cached, but roles are not — a role change made
+// after boot through the console's write path is honoured on the next call.
+func TestAuthorizeRolesStayLive(t *testing.T) {
+	t.Log("AC-GEN-036: cached catalogue, live roles")
+	store, _ := testIdentity(t)
+	account, err := store.createUser("live@example.test", "password123",
+		[]Role{roleViewer})
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	if allow, required := store.authorize(account, appCounter, actionAct); allow ||
+		required != roleOperator {
+		t.Fatalf("viewer act on counter = %v %q", allow, required)
+	}
+
+	promoted, err := store.setRoles(account.ID, []Role{roleOperator})
+	if err != nil {
+		t.Fatalf("set roles: %v", err)
+	}
+	if allow, required := store.authorize(promoted, appCounter, actionAct); !allow ||
+		required != roleOperator {
+		t.Fatalf("promoted act on counter = %v %q", allow, required)
+	}
+
+	// A fresh read of the record, not the returned copy, still decides:
+	// tokens and sessions resolve roles per request.
+	reloaded, err := store.userByID(account.ID)
+	if err != nil {
+		t.Fatalf("reload user: %v", err)
+	}
+	if allow, _ := store.authorize(reloaded, appMindlink, actionAct); !allow {
+		t.Fatal("a role change after boot was not reflected")
 	}
 }
 

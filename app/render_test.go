@@ -16,15 +16,13 @@ import (
 
 const renderFixtureDir = "../tests/fixtures/render-cases"
 
-// ensureLargeMarkdownFixture materializes the over-bound markdown case. The
-// 100,001-character JSON is past the repo's 20 KB tracked-file cap, so the
-// case is generated here and stays untracked.
-func ensureLargeMarkdownFixture(t *testing.T) {
+// largeMarkdownFixture materializes the over-bound markdown case in a fresh
+// temp directory. The 100,001-character JSON is past the repo's 20 KB
+// tracked-file cap, so it is generated per run and never written under
+// tests/fixtures.
+func largeMarkdownFixture(t *testing.T) string {
 	t.Helper()
-	path := filepath.Join(renderFixtureDir, "invalid", "markdown_too_long.json")
-	if info, err := os.Stat(path); err == nil && info.Size() > 100000 {
-		return
-	}
+	path := filepath.Join(t.TempDir(), "markdown_too_long.json")
 	payload, err := json.Marshal(map[string]any{
 		"genui": 1,
 		"kind":  "markdown",
@@ -33,12 +31,10 @@ func ensureLargeMarkdownFixture(t *testing.T) {
 	if err != nil {
 		t.Fatalf("build large markdown case: %v", err)
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatalf("mkdir fixture dir: %v", err)
-	}
 	if err := os.WriteFile(path, payload, 0o644); err != nil {
 		t.Fatalf("write large markdown case: %v", err)
 	}
+	return path
 }
 
 func compileSchema(t *testing.T, raw []byte) *jsonschema.Resolved {
@@ -71,7 +67,7 @@ func validateFixture(t *testing.T, resolved *jsonschema.Resolved, path string) e
 // invalid one; the embedded copy stays byte-identical to docs/api.
 func TestRenderSchemaCases(t *testing.T) {
 	t.Log("AC-GEN-301: schema validates valid/ and rejects invalid/ cases")
-	ensureLargeMarkdownFixture(t)
+	largeCase := largeMarkdownFixture(t)
 	docsSchema, err := os.ReadFile("../docs/api/render-contract.schema.json")
 	if err != nil {
 		t.Fatalf("read docs schema: %v", err)
@@ -105,6 +101,9 @@ func TestRenderSchemaCases(t *testing.T) {
 		if err := validateFixture(t, resolved, path); err == nil {
 			t.Errorf("invalid case %s was accepted", filepath.Base(path))
 		}
+	}
+	if err := validateFixture(t, resolved, largeCase); err == nil {
+		t.Errorf("invalid case %s was accepted", filepath.Base(largeCase))
 	}
 
 	var legacy any

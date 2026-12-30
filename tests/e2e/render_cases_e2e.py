@@ -3,14 +3,17 @@
 
 Loads the built ui/dist/index.html inside a parent host frame, performs the
 MCP Apps `ui/initialize` / `ui/notifications/initialized` handshake, then
-delivers each fixture as `ui/notifications/tool-result`. It reads every case
-only from tests/fixtures/render-cases/valid and invalid.
+delivers each fixture as `ui/notifications/tool-result`. It reads the tracked
+cases from tests/fixtures/render-cases/valid and invalid; the over-cap markdown
+case is generated in a temp directory.
 
 Prints a visible SKIPPED line and exits 0 when the bundle or browser is absent.
 """
+import contextlib
 import json
 import os
 import sys
+import tempfile
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -40,23 +43,25 @@ def check(ac_id, ok, detail):
         failures.append(ac_id)
 
 
-def ensure_large_markdown_fixture():
-    """Materialize the 100,001-char case, past the 20 KB tracked-file cap."""
-    path = FIXTURE_ROOT / "invalid" / "markdown_too_long.json"
-    if path.is_file() and path.stat().st_size > 100000:
-        return
-    path.parent.mkdir(parents=True, exist_ok=True)
+def ensure_large_markdown_fixture(tmpdir):
+    """Materialize the 100,001-char case in a temp dir, past the 20 KB cap."""
+    path = Path(tmpdir) / "markdown_too_long.json"
     case = {"genui": 1, "kind": "markdown",
             "data": {"markdown": "x" * 100001}}
     path.write_text(json.dumps(case), encoding="utf-8")
+    return path
 
 
 def load_cases():
     valid, invalid = [], []
     for path in sorted((FIXTURE_ROOT / "valid").glob("*.json")):
         valid.append((path.name, json.loads(path.read_text(encoding="utf-8"))))
-    for path in sorted((FIXTURE_ROOT / "invalid").glob("*.json")):
-        invalid.append((path.name, json.loads(path.read_text(encoding="utf-8"))))
+    invalid_paths = sorted((FIXTURE_ROOT / "invalid").glob("*.json"))
+    with tempfile.TemporaryDirectory() as tmpdir:
+        invalid_paths.append(ensure_large_markdown_fixture(tmpdir))
+        for path in sorted(invalid_paths, key=lambda p: p.name):
+            invalid.append((path.name,
+                            json.loads(path.read_text(encoding="utf-8"))))
     return valid, invalid
 
 
@@ -350,14 +355,13 @@ def check_carriers(browser, base, html_env, a2ui_messages):
 
 
 def main():
-    ensure_large_markdown_fixture()
     if not BUNDLE.is_file():
         print("SKIPPED AC-GEN-306..308: ui/dist/index.html not built "
               "(run `cd ui && npm run build`)")
         return 0
     try:
         from playwright.sync_api import sync_playwright
-    except ImportError:
+    except Exception:
         venv = Path("/opt/camoufox/venv/bin/python")
         if (os.environ.get("RENDER_E2E_REEXEC") != "1" and venv.is_file()
                 and str(venv) != sys.executable):
@@ -370,50 +374,54 @@ def main():
     inventory(valid, invalid)
     server, base = serve_bundle()
     try:
-        with sync_playwright() as playwright:
+        with contextlib.ExitStack() as stack:
             try:
-                browser = playwright.chromium.launch(headless=True)
-            except Exception:
-                browser = playwright.chromium.launch(
-                    headless=True, executable_path="/usr/bin/chromium")
-            try:
-                for name, env in valid:
-                    page, frame = open_host(browser, base)
-                    try:
-                        ok, detail = check_valid_kind(page, frame, env)
-                        check("AC-GEN-306", ok,
-                              f"valid/{name} drawn: {detail}")
-                        if env["kind"] in ("html", "media", "markdown"):
-                            label = {
-                                "html": "html iframe sandbox allow-scripts only",
-                                "media": "media controls on, no autoplay",
-                                "markdown": "markdown raw HTML shown as text",
-                            }[env["kind"]]
-                            check("AC-GEN-307", ok, f"valid/{name}: {label}")
-                    finally:
-                        page.close()
+                playwright = stack.enter_context(sync_playwright())
+                try:
+                    browser = playwright.chromium.launch(headless=True)
+                except Exception:
+                    browser = playwright.chromium.launch(
+                        headless=True, executable_path="/usr/bin/chromium")
+            except Exception as exc:
+                print("SKIPPED AC-GEN-306..308: no Chromium browser could be "
+                      f"launched ({exc})")
+                return 0
+            stack.callback(browser.close)
+            for name, env in valid:
+                page, frame = open_host(browser, base)
+                try:
+                    ok, detail = check_valid_kind(page, frame, env)
+                    check("AC-GEN-306", ok,
+                          f"valid/{name} drawn: {detail}")
+                    if env["kind"] in ("html", "media", "markdown"):
+                        label = {
+                            "html": "html iframe sandbox allow-scripts only",
+                            "media": "media controls on, no autoplay",
+                            "markdown": "markdown raw HTML shown as text",
+                        }[env["kind"]]
+                        check("AC-GEN-307", ok, f"valid/{name}: {label}")
+                finally:
+                    page.close()
 
-                for name, env in invalid:
-                    page, frame = open_host(browser, base)
-                    try:
-                        ok, info = check_invalid_case(page, frame, name, env)
-                        field = INVALID_FIELDS.get(name, "")
-                        check("AC-GEN-306", ok,
-                              f"invalid/{name} error card names {field or 'field'}: "
-                              f"{info['text'][:80]!r}")
-                        if name in ("javascript_url.json",
-                                    "data_text_html_url.json"):
-                            check("AC-GEN-307", ok,
-                                  f"invalid/{name} refused, no frame drawn")
-                    finally:
-                        page.close()
+            for name, env in invalid:
+                page, frame = open_host(browser, base)
+                try:
+                    ok, info = check_invalid_case(page, frame, name, env)
+                    field = INVALID_FIELDS.get(name, "")
+                    check("AC-GEN-306", ok,
+                          f"invalid/{name} error card names {field or 'field'}: "
+                          f"{info['text'][:80]!r}")
+                    if name in ("javascript_url.json",
+                                "data_text_html_url.json"):
+                        check("AC-GEN-307", ok,
+                              f"invalid/{name} refused, no frame drawn")
+                finally:
+                    page.close()
 
-                html_env = next(env for _, env in valid if env["kind"] == "html")
-                a2ui_messages = next(env["data"]["a2ui"] for _, env in valid
-                                     if env["kind"] == "a2ui")
-                check_carriers(browser, base, html_env, a2ui_messages)
-            finally:
-                browser.close()
+            html_env = next(env for _, env in valid if env["kind"] == "html")
+            a2ui_messages = next(env["data"]["a2ui"] for _, env in valid
+                                 if env["kind"] == "a2ui")
+            check_carriers(browser, base, html_env, a2ui_messages)
     finally:
         server.shutdown()
         server.server_close()

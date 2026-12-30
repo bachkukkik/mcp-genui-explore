@@ -1,0 +1,7 @@
+{
+  "genui": 1,
+  "kind": "image",
+  "data": {
+    "src": "javascript:alert(1)"
+  }
+}

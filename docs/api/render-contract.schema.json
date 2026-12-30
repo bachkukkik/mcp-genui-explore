@@ -1,0 +1,153 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://genui.local/render-contract.schema.json",
+  "title": "genui/1 render contract envelope",
+  "description": "Versioned wire contract for one viewer app serving many render modalities.",
+  "type": "object",
+  "required": ["genui", "kind", "data"],
+  "additionalProperties": false,
+  "properties": {
+    "genui": {
+      "const": 1,
+      "description": "Contract version. Any other value is unknown."
+    },
+    "kind": {
+      "enum": ["a2ui", "html", "image", "media", "model", "markdown"],
+      "description": "The modality the viewer draws."
+    },
+    "title": {
+      "type": "string",
+      "maxLength": 200
+    },
+    "data": {
+      "type": "object"
+    }
+  },
+  "allOf": [
+    {
+      "if": {"required": ["kind"], "properties": {"kind": {"const": "a2ui"}}},
+      "then": {"properties": {"data": {"$ref": "#/$defs/a2uiData"}}}
+    },
+    {
+      "if": {"required": ["kind"], "properties": {"kind": {"const": "html"}}},
+      "then": {"properties": {"data": {"$ref": "#/$defs/htmlData"}}}
+    },
+    {
+      "if": {"required": ["kind"], "properties": {"kind": {"const": "image"}}},
+      "then": {"properties": {"data": {"$ref": "#/$defs/imageData"}}}
+    },
+    {
+      "if": {"required": ["kind"], "properties": {"kind": {"const": "media"}}},
+      "then": {"properties": {"data": {"$ref": "#/$defs/mediaData"}}}
+    },
+    {
+      "if": {"required": ["kind"], "properties": {"kind": {"const": "model"}}},
+      "then": {"properties": {"data": {"$ref": "#/$defs/modelData"}}}
+    },
+    {
+      "if": {"required": ["kind"], "properties": {"kind": {"const": "markdown"}}},
+      "then": {"properties": {"data": {"$ref": "#/$defs/markdownData"}}}
+    }
+  ],
+  "$defs": {
+    "url": {
+      "type": "string",
+      "pattern": "^(https://[^\\s/]+([/?#][^\\s]*)?|data:image/[A-Za-z0-9.+-]+[;,:][^\\s]*|http://(localhost|127\\.0\\.0\\.1|\\[::1\\])(:[0-9]+)?([/?#][^\\s]*)?)$",
+      "description": "https URL, data:image URL, or http on localhost only. data:image/svg+xml is allowed only for image.src and model previews[].src; it is refused for html.src, media.src, media.poster and model download.href."
+    },
+    "noSvgUrl": {
+      "allOf": [{"$ref": "#/$defs/url"}],
+      "not": {"pattern": "^data:image/svg\\+xml"},
+      "description": "Like url, but refuses data:image/svg+xml."
+    },
+    "a2uiData": {
+      "type": "object",
+      "required": ["a2ui"],
+      "additionalProperties": false,
+      "properties": {
+        "a2ui": {"type": "array", "items": {"type": "object"}},
+        "patch": {"type": "array", "items": {"type": "object"}}
+      }
+    },
+    "htmlData": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "html": {"type": "string"},
+        "src": {"$ref": "#/$defs/noSvgUrl"},
+        "height": {
+          "type": "integer",
+          "minimum": 60,
+          "maximum": 2000,
+          "default": 420
+        }
+      },
+      "oneOf": [{"required": ["html"]}, {"required": ["src"]}]
+    },
+    "imageData": {
+      "type": "object",
+      "required": ["src"],
+      "additionalProperties": false,
+      "properties": {
+        "src": {"$ref": "#/$defs/url"},
+        "alt": {"type": "string"},
+        "fit": {"enum": ["contain", "cover"]}
+      }
+    },
+    "mediaData": {
+      "type": "object",
+      "required": ["src", "type"],
+      "additionalProperties": false,
+      "properties": {
+        "src": {"$ref": "#/$defs/noSvgUrl"},
+        "type": {"enum": ["video", "audio"]},
+        "poster": {"$ref": "#/$defs/noSvgUrl"}
+      }
+    },
+    "modelData": {
+      "type": "object",
+      "required": ["previews"],
+      "additionalProperties": false,
+      "properties": {
+        "previews": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 12,
+          "items": {
+            "type": "object",
+            "required": ["src"],
+            "additionalProperties": false,
+            "properties": {
+              "src": {"$ref": "#/$defs/url"},
+              "label": {"type": "string"}
+            }
+          }
+        },
+        "download": {
+          "type": "object",
+          "required": ["href"],
+          "additionalProperties": false,
+          "properties": {
+            "href": {"$ref": "#/$defs/noSvgUrl"},
+            "label": {"type": "string"},
+            "bytes": {"type": "integer", "minimum": 0}
+          }
+        },
+        "facts": {
+          "type": "object",
+          "additionalProperties": {
+            "type": ["string", "number", "boolean"]
+          }
+        }
+      }
+    },
+    "markdownData": {
+      "type": "object",
+      "required": ["markdown"],
+      "additionalProperties": false,
+      "properties": {
+        "markdown": {"type": "string", "maxLength": 100000}
+      }
+    }
+  }
+}

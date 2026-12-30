@@ -317,6 +317,68 @@ body {
 .genui-pending {
   color: var(--muted-foreground);
 }
+/* Viewer: the genui/1 envelope and adapters share these theme tokens. */
+.genui-viewer-envelope {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.genui-viewer-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--foreground);
+}
+.genui-viewer-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.genui-viewer-error {
+  padding: 10px 12px;
+  border: 1px solid var(--destructive);
+  border-radius: calc(var(--radius) * 0.7);
+  background: var(--card);
+  color: var(--destructive);
+  font-size: 13px;
+  white-space: pre-wrap;
+}
+.genui-viewer-gallery {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+}
+.genui-viewer-preview {
+  margin: 0;
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+.genui-viewer-facts {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.genui-viewer-facts th,
+.genui-viewer-facts td {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+}
+.genui-viewer-facts th {
+  color: var(--muted-foreground);
+  font-weight: 600;
+}
+.genui-viewer-facts td {
+  color: var(--foreground);
+}
+.genui-viewer-download {
+  align-self: flex-start;
+  color: var(--primary);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: underline;
+}
 `;
 
 function injectStyles(): void {

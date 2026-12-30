@@ -1,0 +1,8 @@
+{
+  "genui": 1,
+  "kind": "markdown",
+  "title": "Markdown panel",
+  "data": {
+    "markdown": "# Hello Markdown\n\nSome **bold** text and a <b>raw</b> tag.\n\n- item one\n- item two\n\n<script>window.__xss = 1</script>\n"
+  }
+}

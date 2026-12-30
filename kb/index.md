@@ -3,7 +3,7 @@
 > Sectioned catalog with one-line summaries. Maintained by the `llm-wiki` skill —
 > run `/llm-wiki ./kb/` after any `kb/raw/` change. Do not hand-edit.
 > Entries are alphabetical within each section. Archived pages are removed from here.
-> Last updated: 2026-12-12 | Total pages: 20
+> Last updated: 2026-12-30 | Total pages: 20
 
 ## Concepts
 
@@ -59,6 +59,7 @@
 | MCP GenUI hosting evidence — PocketHost, PocketBase, Fly, MCP Apps, A2UI | raw/articles/2026-12-10-mcp-genui-hosting-evidence.md | 2026-12-10 |
 | MCP identity evidence — claude.ai, Open WebUI, Slack, MCP authorization spec | raw/articles/2026-12-10-mcp-identity-evidence.md | 2026-12-10 |
 | PocketHost pricing — monthly, annual, lifetime, loyalty bonus instances | raw/articles/2026-12-10-pockethost-pricing.md | 2026-12-10 |
+| Render contract evidence: one envelope, many modalities — bundle sizes, the two fixed card kinds, claude.ai carrier behaviour, why a consumer cannot vendor the bundle (20 KB cap), the consumer SDK | raw/articles/2026-12-30-render-contract-evidence.md | 2026-12-30 |
 | htmx UI pattern catalog — Active Search, Click To Edit, full index | raw/htmx-patterns.md | 2026-12-12 |
 | tweakcn theme "Itadori Yuji" — light/dark token export | raw/tweakcn-itadori-yuji.md | 2026-12-12 |
 

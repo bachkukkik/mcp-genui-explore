@@ -149,11 +149,16 @@ func bearerToken(r *http.Request) string {
 	return strings.TrimSpace(value)
 }
 
+// configuredPublicBase is PUBLIC_BASE_URL trimmed, or empty when the operator
+// did not configure one. The viewer resource declares CSP domains only then.
+func configuredPublicBase() string {
+	return strings.TrimRight(strings.TrimSpace(os.Getenv("PUBLIC_BASE_URL")), "/")
+}
+
 // publicBase is the public origin: explicit configuration first, request
 // scheme+host only as the local-test fallback.
 func publicBase(r *http.Request) string {
-	if configured := strings.TrimRight(
-		strings.TrimSpace(os.Getenv("PUBLIC_BASE_URL")), "/"); configured != "" {
+	if configured := configuredPublicBase(); configured != "" {
 		return configured
 	}
 	scheme := "http"

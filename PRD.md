@@ -48,6 +48,7 @@ Three sources feed this PRD set. When they conflict, this doctrine resolves:
 | 15 | Surfaces & CLI | [docs/prd/15-surfaces-and-cli.md](docs/prd/15-surfaces-and-cli.md) | Draft |
 | 16 | htmx Inspirations | [docs/prd/16-htmx-inspirations.md](docs/prd/16-htmx-inspirations.md) | Draft |
 | 18 | Request Economy | [docs/prd/18-request-economy.md](docs/prd/18-request-economy.md) | Draft |
+| 19 | Render Contract | [docs/prd/19-render-contract.md](docs/prd/19-render-contract.md) | Draft |
 
 ## Verification Policy
 

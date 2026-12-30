@@ -84,4 +84,4 @@ Rules:
 
 | # | Gap | Layers | Status | Opened |
 |---|-----|--------|--------|--------|
-| — | _none open_ | — | — | — |
+| 19 | [Render contract](19-render-contract.md) | kb ↔ prd and prd ↔ code | open | 2026-12-30 |

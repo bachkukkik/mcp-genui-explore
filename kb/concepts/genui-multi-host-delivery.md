@@ -1,10 +1,10 @@
 ---
 title: GenUI multi-host delivery
 created: 2026-12-10
-updated: 2026-12-10
+updated: 2026-12-30
 type: concept
 tags: [genui, architecture, integration]
-sources: [raw/articles/2026-12-10-mcp-genui-hosting-evidence.md]
+sources: [raw/articles/2026-12-10-mcp-genui-hosting-evidence.md, raw/articles/2026-12-30-render-contract-evidence.md]
 confidence: high
 ---
 
@@ -62,6 +62,20 @@ A host may hand the tool result to the iframe as a resource item, as
 resource into one prefixed text item and drops the resource itself, so the
 server sends `structuredContent` as well and the client reads it first. This is
 a per-host seam, not an A2UI concern ([[a2ui]]).
+
+## One contract, many modalities (2026-12-30)
+
+The reusable part of the template is not a modality; it is the contract
+between a server and the viewer. `genui/1` is an envelope that names a `kind`
+(`a2ui`, `html`, `image`, `media`, `model`, `markdown`) and carries `data`.
+The app reads it from `structuredContent`, else from a resource text, else
+from a text item, and draws today's card payload when none matches.
+^[raw/articles/2026-12-30-render-contract-evidence.md]
+
+The bundle is one 945 KB file and a consumer repo may cap a tracked file at
+20 KB, so two implementations can share the contract but not the bytes. This
+repo stays the reference (Go server, Vite bundle); a consumer implements the
+same wire shape with its own stack. [[a2ui]]
 
 ## Open questions
 

@@ -32,6 +32,7 @@
 | 16 | [htmx Inspirations](16-htmx-inspirations.md) | works | 2026-12-12 | `app/{live.js,admin_live.go,admin_search.go,admin_view.go}`, `app/layout.go`, `kb/raw/htmx-patterns.md`, `app/{layout_test.go,admin_search_test.go}` | [16-htmx-inspirations](prd/16-htmx-inspirations.md) | — |
 | 17 | [Auth and API Surfaces](17-auth-and-api-surfaces.md) | works | 2026-12-13 | `app/{identity_store,identity_test,apidoc,apidoc_test,swaggerui}.go`, `app/swaggerui.html`, `ui/src/{main.ts,optimistic.ts}`, `ui/swagger.mjs`, `ui/package.json`, `Dockerfile`, `docs/api/openapi.json` | [11-role-admin](prd/11-role-admin.md), [15-surfaces-and-cli](prd/15-surfaces-and-cli.md) | — |
 | 18 | [Request Economy](18-request-economy.md) | works | 2026-12-14 | `ui/src/{main.ts,optimistic.ts}`, `app/{identity_store,identity_test}.go`, `app/{mcp,store,webapi,main}.go`, `app/genui/blockkit.go` | [18-request-economy](prd/18-request-economy.md) | — |
+| 19 | [Render Contract](19-render-contract.md) | works | 2026-12-30 | `docs/api/render-contract.schema.json`, `app/genui/render.go`, `app/render.go`, `ui/src/render/*.ts`, `ui/src/main.ts`, `tests/fixtures/render-cases/`, `tests/e2e/render_cases_e2e.py`, `app/render_test.go`, `tests/unit/test_render_contract.py` | [19-render-contract](prd/19-render-contract.md) | — |
 
 **Verdict vocabulary** — copy the net verdict from the doc's own *Verdict*
 section:

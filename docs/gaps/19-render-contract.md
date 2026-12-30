@@ -1,7 +1,7 @@
 # 19 — The bundle draws two card kinds; no contract lets another repository render its own modality
 
 **Kind:** `kb ↔ prd` and `prd ↔ code`
-**Status:** open
+**Status:** resolved
 **Opened:** 2026-12-30
 **PRD:** [docs/prd/19-render-contract.md](../prd/19-render-contract.md)
 **Grounding:** `kb/raw/articles/2026-12-30-render-contract-evidence.md`

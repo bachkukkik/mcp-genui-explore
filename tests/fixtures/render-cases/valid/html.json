@@ -1,0 +1,9 @@
+{
+  "genui": 1,
+  "kind": "html",
+  "title": "HTML panel",
+  "data": {
+    "html": "<!doctype html><html><body><h1 id=\"render-html\">Hello HTML</h1><script>document.body.dataset.ran='1'</script></body></html>",
+    "height": 300
+  }
+}

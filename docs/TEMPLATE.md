@@ -119,3 +119,18 @@ fly deploy
 
 Never commit a secret. Use `fly secrets`, the deployment environment, or
 the gitignored `.credentials/` directory.
+
+## 8. Add a modality
+
+A render kind touches two places. Add its `data` shape to
+`docs/api/render-contract.schema.json` (and the embedded copy in
+`app/genui/render_contract.schema.json`), then add one adapter file under
+`ui/src/render/` that exports a render function receiving the container and
+data, and register it in `ui/src/render/index.ts`.
+
+Re-run the render contract cases:
+
+```bash
+python3 tests/e2e/render_cases_e2e.py
+(cd app && go test -run 'TestRender|TestShowRender|TestViewer' ./...)
+```

@@ -1,0 +1,8 @@
+{
+  "genui": 1,
+  "kind": "media",
+  "data": {
+    "src": "https://genui.test/a.mp4",
+    "type": "iframe"
+  }
+}

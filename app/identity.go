@@ -35,6 +35,8 @@ const (
 	appMindlink = "mindlink"
 	// appOps exists so hiding is demonstrable: admin-only for view and act.
 	appOps = "ops"
+	// appRender gates the genui/1 viewer: viewer for view, no act action.
+	appRender = "render"
 
 	// accessTokenTTL and refreshTokenTTL are PRD 08's chosen lifetimes.
 	accessTokenTTL  = time.Hour

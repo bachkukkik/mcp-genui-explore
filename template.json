@@ -20,6 +20,8 @@
     "app/go.mod",
     "app/main.go",
     "app/mcp.go",
+    "app/render.go",
+    "app/render_test.go",
     "app/slack.go",
     "app/store.go",
     "app/data.go",

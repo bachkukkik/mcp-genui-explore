@@ -1,0 +1,7 @@
+{
+  "genui": 1,
+  "kind": "html",
+  "data": {
+    "src": "data:text/html,<script>alert(1)</script>"
+  }
+}

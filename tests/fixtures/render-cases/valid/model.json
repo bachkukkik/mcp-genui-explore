@@ -1,0 +1,27 @@
+{
+  "genui": 1,
+  "kind": "model",
+  "title": "Cube model",
+  "data": {
+    "previews": [
+      {
+        "src": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9ZKZkAAAAASUVORK5CYII=",
+        "label": "Front"
+      },
+      {
+        "src": "https://genui.test/side.png",
+        "label": "Side"
+      }
+    ],
+    "download": {
+      "href": "https://genui.test/model.glb",
+      "label": "Download GLB",
+      "bytes": 1234
+    },
+    "facts": {
+      "Faces": 12,
+      "Rigged": false,
+      "Name": "Cube"
+    }
+  }
+}

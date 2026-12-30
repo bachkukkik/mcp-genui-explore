@@ -14,6 +14,7 @@ import {renderMarkdown} from '@a2ui/markdown-it';
 import {App, PostMessageTransport} from '@modelcontextprotocol/ext-apps';
 import {renderShell} from './shell';
 import {mountGallery} from './gallery';
+import {bindA2uiRenderer, readPayload, renderEnvelope} from './render';
 import {
   addStep,
   batchSurfaceId,
@@ -53,11 +54,8 @@ for (const component of basicCatalog.components.values()) {
   registerUniversalElement(component as never);
 }
 
-// The frame goes up before anything queries a mount point: renderShell adopts
-// the static nodes from index.html into its content slot and hands that slot
-// back, so each selector below still resolves to the same node, already in the
-// page. The hosted/standalone split is decided first because the shell leaves
-// out the nav (and the gallery) inside an opaque-origin host frame.
+// The frame goes up before queries: renderShell adopts index.html's mount
+// points and returns the content slot, so selectors below resolve in place.
 const hosted = window.parent !== window;
 const appRoot = document.querySelector<HTMLElement>('#app-root')!;
 const shellContent = renderShell(appRoot, {hosted});
@@ -199,7 +197,9 @@ async function applyMessages(messages: any[]) {
 }
 
 async function ingest(payload: any) {
-  await applyMessages(messagesFrom(payload));
+  const envelope = readPayload(payload);
+  if (!envelope) return applyMessages(messagesFrom(payload));
+  renderEnvelope(root, envelope);
 }
 
 /** The instance an action belongs to: the one its context names, else ours. */
@@ -388,6 +388,9 @@ processor.onSurfaceCreated((created: {id: string}) => {
   surface = created;
   paint();
 });
+
+bindA2uiRenderer((_container, data) => void applyMessages(
+  [...(data.a2ui ?? []), ...(data.patch ?? [])]));
 
 /** Show which card this page is attached to, and how to link another tab. */
 function showInstanceLine() {

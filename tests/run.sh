@@ -70,6 +70,11 @@ else
   python3 tests/e2e/instances_e2e.py || fail=1
 fi
 
+if [ "$WITH_E2E" -eq 1 ]; then
+  # genui/1 bundle cases: runs with a built bundle and Chromium, else SKIPPED.
+  python3 tests/e2e/render_cases_e2e.py || fail=1
+fi
+
 echo
 if [ "$fail" -ne 0 ]; then
   echo "RESULT: FAILED"

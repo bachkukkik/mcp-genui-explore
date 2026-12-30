@@ -1,0 +1,10 @@
+{
+  "genui": 1,
+  "kind": "media",
+  "title": "Clip",
+  "data": {
+    "src": "https://genui.test/clip.mp4",
+    "type": "video",
+    "poster": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9ZKZkAAAAASUVORK5CYII="
+  }
+}

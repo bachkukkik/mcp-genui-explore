@@ -1,0 +1,10 @@
+{
+  "genui": 1,
+  "kind": "image",
+  "title": "Pixel",
+  "data": {
+    "src": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9ZKZkAAAAASUVORK5CYII=",
+    "alt": "One pixel",
+    "fit": "contain"
+  }
+}

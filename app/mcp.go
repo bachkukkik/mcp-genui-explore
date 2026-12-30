@@ -32,7 +32,8 @@ const (
 // callback tool and the ui:// resource. Every handler authorizes the captured
 // principal; a nil principal fails closed. The data store is resolved from
 // that same principal, so a tool argument can never select a tenant.
-func newMCPServer(data *dataPlane, page string, p *principal, ids *identityStore) *mcp.Server {
+func newMCPServer(data *dataPlane, page string, p *principal, ids *identityStore,
+	origin, configuredBase string) *mcp.Server {
 	server := mcp.NewServer(&mcp.Implementation{
 		Name:    "mcp-genui-explore",
 		Title:   "GenUI Explorer",
@@ -255,6 +256,7 @@ func newMCPServer(data *dataPlane, page string, p *principal, ids *identityStore
 		}}}, nil
 	})
 
+	addViewerSurface(server, page, p, ids, origin, configuredBase)
 	server.AddReceivingMiddleware(toolsListFilter(p, ids))
 	return server
 }
@@ -313,6 +315,9 @@ func toolsListFilter(p *principal, ids *identityStore) mcp.Middleware {
 			hidden := map[string]bool{}
 			if allow, _ := ids.authorize(p.account(), appOps, actionView); !allow {
 				hidden["show_ops_card"] = true
+			}
+			if allow, _ := ids.authorize(p.account(), appRender, actionView); !allow {
+				hidden["show_render"] = true
 			}
 			if !adminOnly(p) {
 				hidden["set_user_roles"] = true

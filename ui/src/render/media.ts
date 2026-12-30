@@ -12,7 +12,7 @@ export function renderMedia(container: HTMLElement, data: Record<string, any>): 
   }
   const audio = data.type === 'audio';
   const node = audio ? document.createElement('audio') : document.createElement('video');
-  node.className = 'genui-media';
+  node.className = 'genui-viewer-media';
   node.controls = true;
   node.autoplay = false;
   node.src = data.src;

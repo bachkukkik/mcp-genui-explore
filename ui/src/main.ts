@@ -14,7 +14,7 @@ import {renderMarkdown} from '@a2ui/markdown-it';
 import {App, PostMessageTransport} from '@modelcontextprotocol/ext-apps';
 import {renderShell} from './shell';
 import {mountGallery} from './gallery';
-import {bindA2uiRenderer, readPayload, renderEnvelope} from './render';
+import {bindA2uiRenderer, drawError, readPayload, renderEnvelope} from './render';
 import {
   addStep,
   batchSurfaceId,
@@ -61,6 +61,7 @@ const appRoot = document.querySelector<HTMLElement>('#app-root')!;
 const shellContent = renderShell(appRoot, {hosted});
 
 const root = shellContent.querySelector<HTMLElement>('#surface-root')!;
+let view = root;
 const statusEl = shellContent.querySelector<HTMLElement>('#status')!;
 const toolbarEl = shellContent.querySelector<HTMLElement>('#standalone-toolbar')!;
 const metaEl = shellContent.querySelector<HTMLElement>('#instance-meta')!;
@@ -122,7 +123,7 @@ function showLogin(message: string) {
 }
 
 function paint() {
-  render(html`<a2ui-surface .surface=${surface}></a2ui-surface>`, root);
+  render(html`<a2ui-surface .surface=${surface}></a2ui-surface>`, view);
 }
 
 // What each surface is showing right now, and the last values the server
@@ -389,8 +390,11 @@ processor.onSurfaceCreated((created: {id: string}) => {
   paint();
 });
 
-bindA2uiRenderer((_container, data) => void applyMessages(
-  [...(data.a2ui ?? []), ...(data.patch ?? [])]));
+bindA2uiRenderer((el, data) => {
+  view = el;
+  applyMessages([...(data.a2ui ?? []), ...(data.patch ?? [])])
+    .catch((e: any) => drawError(el, `a2ui: ${e?.message ?? e}`));
+});
 
 /** Show which card this page is attached to, and how to link another tab. */
 function showInstanceLine() {

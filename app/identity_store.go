@@ -194,7 +194,7 @@ func (s *identityStore) seedApps() error {
 		{Slug: appOps, Title: "GenUI ops",
 			ViewRole: roleAdmin, ActRole: roleAdmin, AdminOnly: true},
 		{Slug: appRender, Title: "GenUI render viewer",
-			ViewRole: roleViewer, ActRole: roleOperator},
+			ViewRole: roleViewer, ActRole: roleViewer},
 	}
 	collection, err := s.app.FindCollectionByNameOrId(appsCollection)
 	if err != nil {

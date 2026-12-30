@@ -9,7 +9,7 @@ import {renderMedia} from './media';
 import {renderModel} from './model';
 import {drawError, isAllowedUrl} from './util';
 
-export {bindA2uiRenderer};
+export {bindA2uiRenderer, drawError};
 
 const KINDS = ['a2ui', 'html', 'image', 'media', 'model', 'markdown'] as const;
 
@@ -25,7 +25,7 @@ export interface Envelope {
 
 type Adapter = (container: HTMLElement, data: Record<string, any>) => void;
 
-const ADAPTERS: Record<string, Adapter> = {
+const ADAPTERS: Record<Kind, Adapter> = {
   a2ui: renderA2ui,
   html: renderHtml,
   image: renderImage,
@@ -127,7 +127,7 @@ function validateHtml(data: Record<string, any>): string | null {
 function validateImage(data: Record<string, any>): string | null {
   const extra = extraField(data, new Set(['src', 'alt', 'fit']), 'data.');
   if (extra) return extra;
-  if (!isAllowedUrl(data.src)) return 'data.src is not an allowed URL';
+  if (!isAllowedUrl(data.src, true)) return 'data.src is not an allowed URL';
   if (data.alt !== undefined && typeof data.alt !== 'string') return 'data.alt must be a string';
   if (data.fit !== undefined && data.fit !== 'contain' && data.fit !== 'cover') {
     return 'data.fit must be contain or cover';
@@ -160,7 +160,7 @@ function validateModel(data: Record<string, any>): string | null {
     if (!isObject(preview)) return `data.previews[${index}] must be an object`;
     const previewExtra = extraField(preview, new Set(['src', 'label']), prefix);
     if (previewExtra) return previewExtra;
-    if (!isAllowedUrl(preview.src)) return `${prefix}src is not an allowed URL`;
+    if (!isAllowedUrl(preview.src, true)) return `${prefix}src is not an allowed URL`;
     if (preview.label !== undefined && typeof preview.label !== 'string') {
       return `${prefix}label must be a string`;
     }
@@ -211,6 +211,7 @@ function validateData(kind: Kind, data: Record<string, any>): string | null {
     case 'media': return validateMedia(data);
     case 'model': return validateModel(data);
     case 'markdown': return validateMarkdown(data);
+    default: return `kind is unknown: ${String(kind)}`;
   }
 }
 
@@ -247,22 +248,22 @@ export function renderEnvelope(container: HTMLElement, value: unknown): void {
   }
   container.replaceChildren();
   const wrap = document.createElement('div');
-  wrap.className = 'genui-envelope';
+  wrap.className = 'genui-viewer-envelope';
   wrap.dataset.kind = envelope.kind;
   if (typeof envelope.title === 'string' && envelope.title) {
     const title = document.createElement('h2');
-    title.className = 'genui-title';
+    title.className = 'genui-viewer-title';
     title.textContent = envelope.title;
     wrap.append(title);
   }
   const body = document.createElement('div');
-  body.className = 'genui-body';
+  body.className = 'genui-viewer-body';
   wrap.append(body);
   container.append(wrap);
   try {
     adapter(body, envelope.data);
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : String(err);
-    drawError(body, `${envelope.kind}: ${message}`);
+    drawError(container, `${envelope.kind}: ${message}`);
   }
 }

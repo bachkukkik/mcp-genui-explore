@@ -154,7 +154,7 @@ func registerRoutes(se *core.ServeEvent) error {
 		func(r *http.Request) *mcp.Server {
 			owner := principalFrom(r.Context())
 			return newMCPServer(data, string(page), owner, identities,
-				publicBase(r), configuredPublicBase())
+				configuredPublicBase())
 		},
 		&mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true},
 	)

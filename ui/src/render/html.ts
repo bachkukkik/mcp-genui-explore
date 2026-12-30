@@ -9,7 +9,7 @@ export function renderHtml(container: HTMLElement, data: Record<string, any>): v
     return;
   }
   const frame = document.createElement('iframe');
-  frame.className = 'genui-html';
+  frame.className = 'genui-viewer-html';
   frame.setAttribute('sandbox', 'allow-scripts');
   frame.setAttribute('referrerpolicy', 'no-referrer');
   const height = typeof data.height === 'number' ? data.height : 420;

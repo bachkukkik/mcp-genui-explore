@@ -5,6 +5,7 @@
 package genui
 
 import (
+	"bytes"
 	_ "embed"
 	"encoding/json"
 	"errors"
@@ -47,8 +48,8 @@ var (
 	schemaErr      error
 )
 
-// SchemaJSON returns the embedded contract schema bytes.
-func SchemaJSON() []byte { return renderContractSchema }
+// SchemaJSON returns a copy of the embedded contract schema bytes.
+func SchemaJSON() []byte { return bytes.Clone(renderContractSchema) }
 
 func schemaValidator() (*jsonschema.Resolved, error) {
 	schemaOnce.Do(func() {
@@ -102,14 +103,93 @@ func ValidateEnvelope(envelope map[string]any) error {
 	return nil
 }
 
-// FieldError turns a schema validation error into one short line that names
-// the failing field; the schema path is the only field detail it carries.
+// FieldError turns a schema validation error into one short line naming the
+// failing field and a fixed reason. It never echoes the instance value and
+// caps the whole message at 200 characters.
 func FieldError(err error) string {
-	message := err.Error()
-	if index := strings.LastIndex(message, "validating "); index >= 0 {
-		message = message[index+len("validating "):]
+	message := strings.TrimPrefix(err.Error(), "invalid envelope: ")
+	var parts []string
+	for strings.HasPrefix(message, "validating ") {
+		message = strings.TrimPrefix(message, "validating ")
+		cut := strings.Index(message, ": ")
+		if cut < 0 {
+			break
+		}
+		parts = append(parts, schemaPathFields(message[:cut])...)
+		message = message[cut+2:]
 	}
-	return "invalid render data: " + message
+	field := strings.Join(parts, ".")
+	text := "invalid render data: "
+	if field != "" {
+		text += field + ": "
+	}
+	text += schemaReason(message)
+	if len(text) > 200 {
+		text = text[:200]
+	}
+	return text
+}
+
+// schemaPathFields extracts data property names from one schema path, marking
+// array item properties with [].
+func schemaPathFields(path string) []string {
+	segments := strings.Split(path, "/")
+	var parts []string
+	for i := 0; i < len(segments); i++ {
+		switch segments[i] {
+		case "properties":
+			if i+1 < len(segments) {
+				parts = append(parts, segments[i+1])
+				i++
+			}
+		case "items":
+			if len(parts) > 0 {
+				parts[len(parts)-1] += "[]"
+			}
+		}
+	}
+	return parts
+}
+
+// schemaReason maps the validator's reason to a fixed phrase so no instance
+// value can reach the tool error.
+func schemaReason(reason string) string {
+	switch {
+	case strings.HasPrefix(reason, "maxLength:"):
+		return "maxLength exceeded"
+	case strings.HasPrefix(reason, "minLength:"):
+		return "minLength not met"
+	case strings.HasPrefix(reason, "pattern:"):
+		return "pattern mismatch"
+	case strings.HasPrefix(reason, "enum:"):
+		return "value is not one of the allowed values"
+	case strings.HasPrefix(reason, "const:"):
+		return "unexpected value"
+	case strings.HasPrefix(reason, "type:"):
+		return "wrong type"
+	case strings.HasPrefix(reason, "required:"):
+		return strings.TrimPrefix(reason, "required: ")
+	case strings.HasPrefix(reason, "minItems:"):
+		return "too few items"
+	case strings.HasPrefix(reason, "maxItems:"):
+		return "too many items"
+	case strings.HasPrefix(reason, "unexpected additional properties"):
+		return "unexpected field"
+	case strings.HasPrefix(reason, "oneOf:"), strings.HasPrefix(reason, "anyOf:"):
+		return "does not match an allowed shape"
+	case strings.HasPrefix(reason, "not:"):
+		return "matches a forbidden shape"
+	case strings.HasPrefix(reason, "minProperties:"),
+		strings.HasPrefix(reason, "maxProperties:"):
+		return "wrong number of fields"
+	case strings.HasPrefix(reason, "minimum:"),
+		strings.HasPrefix(reason, "maximum:"),
+		strings.HasPrefix(reason, "exclusiveMinimum:"),
+		strings.HasPrefix(reason, "exclusiveMaximum:"),
+		strings.HasPrefix(reason, "multipleOf:"):
+		return "number out of range"
+	}
+	return "invalid value"
 }
 
 // ViewerResult returns the tool result every viewer tool sends: the envelope

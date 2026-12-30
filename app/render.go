@@ -16,11 +16,11 @@ import (
 )
 
 // addViewerSurface registers the modality-agnostic viewer tool and resource.
-// origin is this server's public origin for the same-origin URL gate;
-// configuredBase is non-empty only when PUBLIC_BASE_URL is set, which is when
-// the resource declares its CSP domains.
+// configuredBase is configuredPublicBase(): the same-origin URL gate allows
+// only that origin, refuses URL fields when it is empty, and the resource
+// declares its CSP domains only when it is set.
 func addViewerSurface(server *mcp.Server, page string, p *principal,
-	ids *identityStore, origin, configuredBase string) {
+	ids *identityStore, configuredBase string) {
 
 	server.AddTool(&mcp.Tool{
 		Name:  "show_render",
@@ -29,7 +29,7 @@ func addViewerSurface(server *mcp.Server, page string, p *principal,
 			"(a2ui, html, image, media, model, markdown) and its `data`. Requires the " +
 			"viewer role. Local html/src, image/src, media/src and media/poster, and " +
 			"model preview/download URLs must use this server's public origin; data:image " +
-			"URLs are allowed.",
+			"URLs are allowed, except data:image/svg+xml only in image fields.",
 		InputSchema: map[string]any{
 			"type": "object",
 			"properties": map[string]any{
@@ -85,7 +85,7 @@ func addViewerSurface(server *mcp.Server, page string, p *principal,
 		if !ok {
 			return toolError("data must be an object"), nil
 		}
-		if err := checkRenderOrigins(args.Kind, object, origin); err != nil {
+		if err := checkRenderOrigins(args.Kind, object, configuredBase); err != nil {
 			return toolError(err.Error()), nil
 		}
 		result, err := genui.ViewerResult(args.Kind, data, args.Title)
@@ -123,39 +123,54 @@ func addViewerSurface(server *mcp.Server, page string, p *principal,
 	})
 }
 
-// checkRenderOrigins refuses a URL field whose origin is not this server's
-// public origin; data:image URLs are the one allowed exception. Every message
-// names the offending data field.
-func checkRenderOrigins(kind string, data map[string]any, origin string) error {
-	origin = strings.TrimRight(strings.TrimSpace(origin), "/")
-	check := func(field string, raw any) error {
+// checkRenderOrigins refuses a URL field whose origin is not the configured
+// public origin; data:image URLs are otherwise allowed, and
+// data:image/svg+xml is allowed only in img-only fields. With no configured
+// public base every URL field is refused. Every message names the field.
+func checkRenderOrigins(kind string, data map[string]any, configuredBase string) error {
+	base := strings.TrimRight(strings.TrimSpace(configuredBase), "/")
+	wantScheme, wantHost, wantPort, baseOK := normalizeOrigin(base)
+	check := func(field string, raw any, allowSVG bool) error {
 		value, ok := raw.(string)
 		if !ok || value == "" {
 			return nil
 		}
-		if strings.HasPrefix(value, "data:image/") {
+		if base == "" {
+			return fmt.Errorf("data.%s: URLs are disabled until PUBLIC_BASE_URL is set", field)
+		}
+		if !baseOK {
+			return fmt.Errorf("data.%s: server PUBLIC_BASE_URL is invalid", field)
+		}
+		if value != strings.TrimSpace(value) {
+			return fmt.Errorf("data.%s: URL has leading or trailing whitespace", field)
+		}
+		lower := strings.ToLower(value)
+		if strings.HasPrefix(lower, "data:image/") {
+			if strings.HasPrefix(lower, "data:image/svg+xml") && !allowSVG {
+				return fmt.Errorf("data.%s: data:image/svg+xml is only allowed in image fields", field)
+			}
 			return nil
 		}
 		parsed, err := url.Parse(value)
-		if err != nil || parsed.Scheme == "" || parsed.Host == "" || parsed.User != nil {
-			return fmt.Errorf("data.%s must be on this server's origin %s", field, origin)
+		if err != nil || parsed.Host == "" || parsed.User != nil {
+			return fmt.Errorf("data.%s must be on this server's origin %s", field, base)
 		}
-		got := strings.ToLower(parsed.Scheme + "://" + parsed.Host)
-		if got != strings.ToLower(origin) {
-			return fmt.Errorf("data.%s origin %s is not this server's origin %s", field, got, origin)
+		scheme, host, port, ok := normalizeOrigin(value)
+		if !ok || scheme != wantScheme || host != wantHost || port != wantPort {
+			return fmt.Errorf("data.%s is not on this server's origin %s", field, base)
 		}
 		return nil
 	}
 	switch kind {
 	case string(genui.RenderHTML):
-		return check("src", data["src"])
+		return check("src", data["src"], false)
 	case string(genui.RenderImage):
-		return check("src", data["src"])
+		return check("src", data["src"], true)
 	case string(genui.RenderMedia):
-		if err := check("src", data["src"]); err != nil {
+		if err := check("src", data["src"], false); err != nil {
 			return err
 		}
-		return check("poster", data["poster"])
+		return check("poster", data["poster"], false)
 	case string(genui.RenderModel):
 		if previews, ok := data["previews"].([]any); ok {
 			for index, raw := range previews {
@@ -163,14 +178,40 @@ func checkRenderOrigins(kind string, data map[string]any, origin string) error {
 				if !ok {
 					continue
 				}
-				if err := check(fmt.Sprintf("previews[%d].src", index), preview["src"]); err != nil {
+				if err := check(fmt.Sprintf("previews[%d].src", index), preview["src"], true); err != nil {
 					return err
 				}
 			}
 		}
 		if download, ok := data["download"].(map[string]any); ok {
-			return check("download.href", download["href"])
+			return check("download.href", download["href"], false)
 		}
 	}
 	return nil
+}
+
+// normalizeOrigin returns a lowercased scheme and host plus the effective
+// port (443 for https, 80 for http when absent).
+func normalizeOrigin(raw string) (scheme, host, port string, ok bool) {
+	parsed, err := url.Parse(raw)
+	if err != nil || parsed.Scheme == "" || parsed.Host == "" || parsed.User != nil {
+		return "", "", "", false
+	}
+	scheme = strings.ToLower(parsed.Scheme)
+	if scheme != "http" && scheme != "https" {
+		return "", "", "", false
+	}
+	host = strings.ToLower(parsed.Hostname())
+	if host == "" {
+		return "", "", "", false
+	}
+	port = parsed.Port()
+	if port == "" {
+		if scheme == "https" {
+			port = "443"
+		} else {
+			port = "80"
+		}
+	}
+	return scheme, host, port, true
 }

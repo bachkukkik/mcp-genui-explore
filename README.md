@@ -2,9 +2,10 @@
 
 > One Go binary with embedded PocketBase that serves an MCP generative-UI
 > app to claude.ai, Open WebUI, Slack and its own web UI: the genui/1 render
-> contract draws A2UI, HTML, images, media, 3D previews and Markdown through
-> one viewer. Self-hostable on Dokploy and deployable to Fly.io. Follows the
-> slash-storefront doctrine: AGENTS.md → PRD.md → kb/ → tests/ → CI.
+> contract draws A2UI, HTML, images, media, model previews and Markdown
+> through one viewer. Self-hostable on Dokploy and deployable to Fly.io.
+> Follows the slash-storefront doctrine:
+> AGENTS.md → PRD.md → kb/ → tests/ → CI.
 
 ## Use this template
 

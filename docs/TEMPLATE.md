@@ -122,11 +122,12 @@ the gitignored `.credentials/` directory.
 
 ## 8. Add a modality
 
-A render kind touches two places. Add its `data` shape to
-`docs/api/render-contract.schema.json` (and the embedded copy in
-`app/genui/render_contract.schema.json`), then add one adapter file under
-`ui/src/render/` that exports a render function receiving the container and
-data, and register it in `ui/src/render/index.ts`.
+Add its `data` shape to `docs/api/render-contract.schema.json` (and the
+embedded copy in `app/genui/render_contract.schema.json`), add its kind to
+the `RenderKinds` list in `app/genui/render.go`, and add one adapter file
+under `ui/src/render/` that exports a render function receiving the
+container and data. Register it in `ui/src/render/index.ts` by updating
+`KINDS`, `validateData` and `ADAPTERS`.
 
 Re-run the render contract cases:
 
@@ -134,3 +135,6 @@ Re-run the render contract cases:
 python3 tests/e2e/render_cases_e2e.py
 (cd app && go test -run 'TestRender|TestShowRender|TestViewer' ./...)
 ```
+
+Set `GENUI_E2E_PYTHON` or `GENUI_E2E_CHROMIUM` to override the default
+interpreter and Chromium paths those cases use.

@@ -53,7 +53,12 @@
     "url": {
       "type": "string",
       "pattern": "^(https://[^\\s/]+([/?#][^\\s]*)?|data:image/[A-Za-z0-9.+-]+[;,:][^\\s]*|http://(localhost|127\\.0\\.0\\.1|\\[::1\\])(:[0-9]+)?([/?#][^\\s]*)?)$",
-      "description": "https URL, data:image URL, or http on localhost only."
+      "description": "https URL, data:image URL, or http on localhost only. data:image/svg+xml is allowed only for image.src and model previews[].src; it is refused for html.src, media.src, media.poster and model download.href."
+    },
+    "noSvgUrl": {
+      "allOf": [{"$ref": "#/$defs/url"}],
+      "not": {"pattern": "^data:image/svg\\+xml"},
+      "description": "Like url, but refuses data:image/svg+xml."
     },
     "a2uiData": {
       "type": "object",
@@ -69,7 +74,7 @@
       "additionalProperties": false,
       "properties": {
         "html": {"type": "string"},
-        "src": {"$ref": "#/$defs/url"},
+        "src": {"$ref": "#/$defs/noSvgUrl"},
         "height": {
           "type": "integer",
           "minimum": 60,
@@ -94,9 +99,9 @@
       "required": ["src", "type"],
       "additionalProperties": false,
       "properties": {
-        "src": {"$ref": "#/$defs/url"},
+        "src": {"$ref": "#/$defs/noSvgUrl"},
         "type": {"enum": ["video", "audio"]},
-        "poster": {"$ref": "#/$defs/url"}
+        "poster": {"$ref": "#/$defs/noSvgUrl"}
       }
     },
     "modelData": {
@@ -123,7 +128,7 @@
           "required": ["href"],
           "additionalProperties": false,
           "properties": {
-            "href": {"$ref": "#/$defs/url"},
+            "href": {"$ref": "#/$defs/noSvgUrl"},
             "label": {"type": "string"},
             "bytes": {"type": "integer", "minimum": 0}
           }

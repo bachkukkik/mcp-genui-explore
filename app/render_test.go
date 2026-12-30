@@ -245,7 +245,7 @@ func TestShowRenderTool(t *testing.T) {
 	t.Log("AC-GEN-303: show_render listing, auth, validation and origin gate")
 	store, _ := testIdentity(t)
 	viewer := &principal{user: user{ID: "viewer-1", Roles: []Role{roleViewer}}, kind: kindUser}
-	server := newMCPServer(nil, "bundle-html", viewer, store, testBase, testBase)
+	server := newMCPServer(nil, "bundle-html", viewer, store, testBase)
 	session := connectTestServer(t, server)
 
 	tool := toolByName(t, session, "show_render")
@@ -289,6 +289,14 @@ func TestShowRenderTool(t *testing.T) {
 	if dataImage.IsError {
 		t.Fatalf("data:image image refused: %s", resultText(dataImage))
 	}
+	bigMarkdown := callShowRender(t, session, map[string]any{
+		"kind": "markdown",
+		"data": map[string]any{"markdown": strings.Repeat("x", 100001)},
+	})
+	if text := resultText(bigMarkdown); !bigMarkdown.IsError || len(text) > 200 ||
+		strings.Contains(text, "xxx") {
+		t.Fatalf("over-cap markdown error = %v %q", bigMarkdown.IsError, text)
+	}
 
 	refusals := []struct {
 		name  string
@@ -326,6 +334,48 @@ func TestShowRenderTool(t *testing.T) {
 			"kind": "media",
 			"data": map[string]any{"src": testBase + "/a.mp4", "type": "iframe"},
 		}, "type"},
+		{"uppercase https", map[string]any{
+			"kind": "html", "data": map[string]any{"src": "HTTPS://genui.test/x.html"},
+		}, "src"},
+		{"uppercase javascript", map[string]any{
+			"kind": "image", "data": map[string]any{"src": "JAVASCRIPT:alert(1)"},
+		}, "src"},
+		{"leading whitespace", map[string]any{
+			"kind": "html", "data": map[string]any{"src": " https://genui.test/x.html"},
+		}, "src"},
+		{"trailing whitespace", map[string]any{
+			"kind": "html", "data": map[string]any{"src": "https://genui.test/x.html "},
+		}, "src"},
+		{"protocol-relative", map[string]any{
+			"kind": "image", "data": map[string]any{"src": "//evil.example/p.png"},
+		}, "src"},
+		{"userinfo", map[string]any{
+			"kind": "image", "data": map[string]any{"src": "https://a@evil.example/p.png"},
+		}, "src"},
+		{"svg in html src", map[string]any{
+			"kind": "html",
+			"data": map[string]any{"src": "data:image/svg+xml;base64,PHN2Zy8+"},
+		}, "src"},
+		{"svg in media src", map[string]any{
+			"kind": "media",
+			"data": map[string]any{
+				"src": "data:image/svg+xml;base64,PHN2Zy8+", "type": "video",
+			},
+		}, "src"},
+		{"svg in media poster", map[string]any{
+			"kind": "media",
+			"data": map[string]any{
+				"src": testBase + "/clip.mp4", "type": "video",
+				"poster": "data:image/svg+xml;base64,PHN2Zy8+",
+			},
+		}, "poster"},
+		{"svg in model download", map[string]any{
+			"kind": "model",
+			"data": map[string]any{
+				"previews": []any{map[string]any{"src": testBase + "/front.png"}},
+				"download": map[string]any{"href": "data:image/svg+xml;base64,PHN2Zy8+"},
+			},
+		}, "download.href"},
 	}
 	for _, tc := range refusals {
 		result := callShowRender(t, session, tc.args)
@@ -338,8 +388,56 @@ func TestShowRenderTool(t *testing.T) {
 		}
 	}
 
+	accepted := []struct {
+		name, base string
+		args       map[string]any
+	}{
+		{"default port url", testBase, map[string]any{
+			"kind": "html", "data": map[string]any{"src": testBase + ":443/panel.html"},
+		}},
+		{"default port base", testBase + ":443", map[string]any{
+			"kind": "html", "data": map[string]any{"src": testBase + "/panel.html"},
+		}},
+		{"same-host path", testBase, map[string]any{
+			"kind": "image", "data": map[string]any{"src": testBase + "/pixel.png"},
+		}},
+		{"svg in image src", testBase, map[string]any{
+			"kind": "image",
+			"data": map[string]any{"src": "data:image/svg+xml;base64,PHN2Zy8+"},
+		}},
+	}
+	for _, tc := range accepted {
+		acceptServer := newMCPServer(nil, "bundle-html", viewer, store, tc.base)
+		acceptSession := connectTestServer(t, acceptServer)
+		if result := callShowRender(t, acceptSession, tc.args); result.IsError {
+			t.Errorf("%s: refused: %s", tc.name, resultText(result))
+		}
+	}
+
+	noBaseServer := newMCPServer(nil, "bundle-html", viewer, store, "")
+	noBaseSession := connectTestServer(t, noBaseServer)
+	noBaseURL := callShowRender(t, noBaseSession, map[string]any{
+		"kind": "html", "data": map[string]any{"src": testBase + "/panel.html"},
+	})
+	if text := resultText(noBaseURL); !noBaseURL.IsError ||
+		!strings.Contains(text, "PUBLIC_BASE_URL") || !strings.Contains(text, "src") {
+		t.Fatalf("no-base url call = %v %q", noBaseURL.IsError, text)
+	}
+	noBaseInline := callShowRender(t, noBaseSession, map[string]any{
+		"kind": "html", "data": map[string]any{"html": "<p>inline</p>"},
+	})
+	if noBaseInline.IsError {
+		t.Fatalf("no-base inline html refused: %s", resultText(noBaseInline))
+	}
+	noBaseMarkdown := callShowRender(t, noBaseSession, map[string]any{
+		"kind": "markdown", "data": map[string]any{"markdown": "# Inline"},
+	})
+	if noBaseMarkdown.IsError {
+		t.Fatalf("no-base markdown refused: %s", resultText(noBaseMarkdown))
+	}
+
 	noRole := &principal{user: user{ID: "none-1"}, kind: kindUser}
-	deniedServer := newMCPServer(nil, "bundle-html", noRole, store, testBase, testBase)
+	deniedServer := newMCPServer(nil, "bundle-html", noRole, store, testBase)
 	deniedSession := connectTestServer(t, deniedServer)
 	if toolByName(t, deniedSession, "show_render") != nil {
 		t.Fatal("show_render listed for a principal without the viewer role")
@@ -351,7 +449,7 @@ func TestShowRenderTool(t *testing.T) {
 		t.Fatalf("no-role call = %v %q", denied.IsError, resultText(denied))
 	}
 
-	anonServer := newMCPServer(nil, "bundle-html", nil, store, testBase, testBase)
+	anonServer := newMCPServer(nil, "bundle-html", nil, store, testBase)
 	anonSession := connectTestServer(t, anonServer)
 	anon := callShowRender(t, anonSession, map[string]any{
 		"kind": "html", "data": map[string]any{"html": "<p>x</p>"},
@@ -391,7 +489,7 @@ func TestViewerResource(t *testing.T) {
 	t.Log("AC-GEN-304: ui://genui/viewer resource and conditional CSP")
 	store, _ := testIdentity(t)
 	viewer := &principal{user: user{ID: "viewer-1", Roles: []Role{roleViewer}}, kind: kindUser}
-	server := newMCPServer(nil, "shared-bundle-bytes", viewer, store, testBase, testBase)
+	server := newMCPServer(nil, "shared-bundle-bytes", viewer, store, testBase)
 	session := connectTestServer(t, server)
 
 	resources, err := session.ListResources(context.Background(), nil)
@@ -431,7 +529,7 @@ func TestViewerResource(t *testing.T) {
 			len(viewerText), len(cardText))
 	}
 
-	plainServer := newMCPServer(nil, "shared-bundle-bytes", viewer, store, testBase, "")
+	plainServer := newMCPServer(nil, "shared-bundle-bytes", viewer, store, "")
 	plainSession := connectTestServer(t, plainServer)
 	plainList, err := plainSession.ListResources(context.Background(), nil)
 	if err != nil {

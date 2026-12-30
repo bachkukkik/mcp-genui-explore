@@ -12,7 +12,7 @@ export function renderMarkdownView(container: HTMLElement, data: Record<string, 
   void renderMarkdown(data.markdown)
     .then((html) => {
       const root = document.createElement('div');
-      root.className = 'genui-markdown';
+      root.className = 'genui-viewer-markdown';
       root.innerHTML = html;
       container.append(root);
     })

@@ -21,6 +21,9 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[2]
 FIXTURE_ROOT = REPO_ROOT / "tests" / "fixtures" / "render-cases"
 BUNDLE = REPO_ROOT / "ui" / "dist" / "index.html"
+E2E_PYTHON = os.environ.get("GENUI_E2E_PYTHON",
+                            "/opt/camoufox/venv/bin/python")
+E2E_CHROMIUM = os.environ.get("GENUI_E2E_CHROMIUM", "/usr/bin/chromium")
 KINDS = ("a2ui", "html", "image", "media", "model", "markdown")
 INVALID_FIELDS = {
     "a2ui_missing.json": "a2ui",
@@ -28,6 +31,7 @@ INVALID_FIELDS = {
     "wrong_genui.json": "genui",
     "javascript_url.json": "src",
     "data_text_html_url.json": "src",
+    "svg_data_url_media.json": "src",
     "html_both.json": "html",
     "media_bad_type.json": "type",
     "model_zero_previews.json": "previews",
@@ -198,22 +202,28 @@ def open_host(browser, base):
 
 def deliver(page, frame, result, selector):
     page.evaluate("(result) => window.__sendResult(result)", result)
-    frame.wait_for_selector(selector, timeout=8000)
+    try:
+        frame.wait_for_selector(selector, timeout=8000)
+        return True
+    except Exception:
+        return False
 
 
 def check_valid_kind(page, frame, env):
     kind = env["kind"]
     data = env["data"]
     if kind == "a2ui":
-        deliver(page, frame, {"content": [], "structuredContent": env},
-                "a2ui-surface")
+        if not deliver(page, frame, {"content": [], "structuredContent": env},
+                       "a2ui-surface"):
+            return False, "a2ui-surface not drawn"
         ok = frame.evaluate("() => document.querySelectorAll('a2ui-surface').length === 1")
         return ok, "a2ui-surface drawn"
     if kind == "html":
-        deliver(page, frame, {"content": [], "structuredContent": env},
-                "iframe.genui-html")
+        if not deliver(page, frame, {"content": [], "structuredContent": env},
+                       "iframe.genui-viewer-html"):
+            return False, "html iframe not drawn"
         info = frame.evaluate("""() => {
-          const f = document.querySelector('iframe.genui-html');
+          const f = document.querySelector('iframe.genui-viewer-html');
           return {sandbox: f.getAttribute('sandbox') || '',
                   srcdoc: f.getAttribute('srcdoc') || '',
                   height: f.style.height};
@@ -225,10 +235,11 @@ def check_valid_kind(page, frame, env):
               and info["height"] == f"{data.get('height', 420)}px")
         return ok, info
     if kind == "image":
-        deliver(page, frame, {"content": [], "structuredContent": env},
-                "img.genui-image")
+        if not deliver(page, frame, {"content": [], "structuredContent": env},
+                       "img.genui-viewer-image"):
+            return False, "image not drawn"
         info = frame.evaluate("""() => {
-          const i = document.querySelector('img.genui-image');
+          const i = document.querySelector('img.genui-viewer-image');
           return {src: i.getAttribute('src'), alt: i.alt,
                   fit: i.style.objectFit};
         }""")
@@ -236,10 +247,11 @@ def check_valid_kind(page, frame, env):
               and info["fit"] == data.get("fit", "contain"))
         return ok, {"alt": info["alt"], "fit": info["fit"]}
     if kind == "media":
-        deliver(page, frame, {"content": [], "structuredContent": env},
-                ".genui-media")
+        if not deliver(page, frame, {"content": [], "structuredContent": env},
+                       ".genui-viewer-media"):
+            return False, "media not drawn"
         info = frame.evaluate("""() => {
-          const m = document.querySelector('.genui-media');
+          const m = document.querySelector('.genui-viewer-media');
           return {tag: m.tagName.toLowerCase(),
                   controls: m.hasAttribute('controls'),
                   autoplay: m.hasAttribute('autoplay'),
@@ -251,17 +263,18 @@ def check_valid_kind(page, frame, env):
               and info["poster"] == data.get("poster"))
         return ok, info
     if kind == "model":
-        deliver(page, frame, {"content": [], "structuredContent": env},
-                ".genui-model")
+        if not deliver(page, frame, {"content": [], "structuredContent": env},
+                       ".genui-viewer-model"):
+            return False, "model not drawn"
         info = frame.evaluate("""() => {
-          const root = document.querySelector('.genui-model');
+          const root = document.querySelector('.genui-viewer-model');
           return {
-            previews: root.querySelectorAll('.genui-preview').length,
+            previews: root.querySelectorAll('.genui-viewer-preview').length,
             labels: [...root.querySelectorAll('figcaption')].map((n) => n.textContent),
-            facts: root.querySelectorAll('.genui-facts tr').length,
-            factsText: (root.querySelector('.genui-facts') || {}).textContent || '',
-            href: (root.querySelector('.genui-download') || {getAttribute: () => null}).getAttribute('href'),
-            link: (root.querySelector('.genui-download') || {}).textContent || ''
+            facts: root.querySelectorAll('.genui-viewer-facts tr').length,
+            factsText: (root.querySelector('.genui-viewer-facts') || {}).textContent || '',
+            href: (root.querySelector('.genui-viewer-download') || {getAttribute: () => null}).getAttribute('href'),
+            link: (root.querySelector('.genui-viewer-download') || {}).textContent || ''
           };
         }""")
         ok = (info["previews"] == len(data["previews"])
@@ -272,10 +285,11 @@ def check_valid_kind(page, frame, env):
               and info["link"] == data["download"]["label"])
         return ok, info
     if kind == "markdown":
-        deliver(page, frame, {"content": [], "structuredContent": env},
-                ".genui-markdown")
+        if not deliver(page, frame, {"content": [], "structuredContent": env},
+                       ".genui-viewer-markdown"):
+            return False, "markdown not drawn"
         info = frame.evaluate("""() => {
-          const root = document.querySelector('.genui-markdown');
+          const root = document.querySelector('.genui-viewer-markdown');
           return {text: root.textContent,
                   scripts: root.querySelectorAll('script').length,
                   bold: root.querySelectorAll('b').length,
@@ -292,17 +306,18 @@ def check_valid_kind(page, frame, env):
 
 
 def check_invalid_case(page, frame, name, env):
-    deliver(page, frame, {"content": [], "structuredContent": env},
-            ".genui-error")
+    if not deliver(page, frame, {"content": [], "structuredContent": env},
+                   ".genui-viewer-error"):
+        return False, {"text": ""}
     info = frame.evaluate("""() => {
-      const card = document.querySelector('.genui-error');
+      const card = document.querySelector('.genui-viewer-error');
       const root = document.querySelector('#surface-root');
       return {text: card ? card.textContent : '',
               iframes: root.querySelectorAll('iframe').length,
               images: root.querySelectorAll('img').length,
               media: root.querySelectorAll('video,audio').length,
               surfaces: root.querySelectorAll('a2ui-surface').length,
-              envelopes: root.querySelectorAll('.genui-envelope').length};
+              envelopes: root.querySelectorAll('.genui-viewer-envelope').length};
     }""")
     expected = INVALID_FIELDS.get(name)
     named = True if expected is None else expected in info["text"]
@@ -326,9 +341,11 @@ def check_carriers(browser, base, html_env, a2ui_messages):
     for name, result in carriers.items():
         page, frame = open_host(browser, base)
         try:
-            deliver(page, frame, result, "iframe.genui-html")
+            if not deliver(page, frame, result, "iframe.genui-viewer-html"):
+                check("AC-GEN-306", False, f"carrier {name}: iframe not drawn")
+                continue
             sandbox = frame.evaluate(
-                "() => document.querySelector('iframe.genui-html').getAttribute('sandbox')")
+                "() => document.querySelector('iframe.genui-viewer-html').getAttribute('sandbox')")
             check("AC-GEN-306", sandbox == "allow-scripts",
                   f"carrier {name}: html iframe drawn with sandbox={sandbox}")
         finally:
@@ -346,10 +363,13 @@ def check_carriers(browser, base, html_env, a2ui_messages):
                     "text": json.dumps(a2ui_messages)}},
             ],
         }
-        deliver(page, frame, legacy, "a2ui-surface")
-        drawn = frame.evaluate(
-            "() => document.querySelectorAll('a2ui-surface').length === 1")
-        check("AC-GEN-306", drawn, "legacy card payload still draws the A2UI card")
+        if not deliver(page, frame, legacy, "a2ui-surface"):
+            check("AC-GEN-306", False, "legacy card payload did not draw")
+        else:
+            drawn = frame.evaluate(
+                "() => document.querySelectorAll('a2ui-surface').length === 1")
+            check("AC-GEN-306", drawn,
+                  "legacy card payload still draws the A2UI card")
     finally:
         page.close()
 
@@ -362,7 +382,7 @@ def main():
     try:
         from playwright.sync_api import sync_playwright
     except Exception:
-        venv = Path("/opt/camoufox/venv/bin/python")
+        venv = Path(E2E_PYTHON)
         if (os.environ.get("RENDER_E2E_REEXEC") != "1" and venv.is_file()
                 and str(venv) != sys.executable):
             os.environ["RENDER_E2E_REEXEC"] = "1"
@@ -381,7 +401,7 @@ def main():
                     browser = playwright.chromium.launch(headless=True)
                 except Exception:
                     browser = playwright.chromium.launch(
-                        headless=True, executable_path="/usr/bin/chromium")
+                        headless=True, executable_path=E2E_CHROMIUM)
             except Exception as exc:
                 print("SKIPPED AC-GEN-306..308: no Chromium browser could be "
                       f"launched ({exc})")
